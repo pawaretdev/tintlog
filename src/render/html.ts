@@ -9,6 +9,7 @@
  */
 import { StringDecoder } from 'string_decoder';
 import { ANSI_16_DARK, ANSI_16_LIGHT, ansiVariable, resolveColor } from '../core/colors';
+import { findLocations, textOf, type Fold } from '../core/folds';
 import type { Line, Style } from '../core/parser';
 
 const HTML_ESCAPES: Record<string, string> = {
@@ -79,28 +80,62 @@ export interface Rendered {
   lineCount: number;
 }
 
-/** Lines in one block. The browser skips the layout of a block that is not on the screen. */
-const BLOCK_LINES = 500;
+/** Rows in one block. The browser skips the layout of a block that is not on the screen. */
+const BLOCK_ROWS = 500;
 
-export function renderLines(lines: Line[]): Rendered {
+export interface LineOptions {
+  lineNumbers?: boolean;
+  /** Number of the preview, for the command links. A page without it is for a browser and has no command link. */
+  pageId?: number;
+  /** In the order of the lines, without overlap. */
+  folds?: readonly Fold[];
+  /** First lines of the folds that are open. */
+  open?: ReadonlySet<number>;
+}
+
+/** The arguments are numbers only, so no text of the document reaches a link. */
+function commandHref(name: string, ...args: number[]): string {
+  return ` href="command:tintlog.page.${name}?${encodeURIComponent(JSON.stringify(args))}"`;
+}
+
+export function renderLines(lines: Line[], { lineNumbers, pageId, folds = [], open }: LineOptions = {}): Rendered {
   const classes = new Map<string, string>();
   const html: string[] = [];
-  const blocks = lines.length > BLOCK_LINES;
-  let css = '';
+  const blocks = lines.length > BLOCK_ROWS;
+  let rows = 0;
 
-  for (const [index, line] of lines.entries()) {
-    if (blocks && index % BLOCK_LINES === 0) {
-      const block = index / BLOCK_LINES;
-      html.push(block ? '</div>' : '', `<div class="b b${block}">`);
-      // A skipped block has its own counters, so its first line sets the line number.
-      css += `.b${block}>:first-child{counter-reset:n ${index}}`;
+  /** Starts a row that is on the screen. Lines in a closed fold are not rows, so every full block has the same height. */
+  const startRow = (): void => {
+    if (blocks && rows % BLOCK_ROWS === 0) html.push(rows ? '</div>' : '', '<div class="b">');
+    rows++;
+  };
+
+  const pushLine = (index: number): void => {
+    const line = lines[index];
+    // The number is generated content, so a search and a selection do not contain it.
+    if (lineNumbers) {
+      const href = pageId === undefined ? '' : `${commandHref('line', pageId, index)} tabindex="-1"`;
+      html.push(`<a class="n" data-n="${index + 1}"${href}></a>`);
     }
-    html.push('<div class="l">');
+    const locations = pageId === undefined ? [] : findLocations(textOf(line));
     let runCss = '';
     let runText = '';
+    let runStart = 0;
     const endRun = (): void => {
       if (!runText) return;
-      const text = escapeHtml(runText);
+      const end = runStart + runText.length;
+      let text = '';
+      let from = runStart;
+      // A location can cross several runs. Each run gets its own part of the link.
+      locations.forEach((location, match) => {
+        const a = Math.max(from, location.start);
+        const b = Math.min(end, location.end);
+        if (a >= b) return;
+        text += escapeHtml(runText.slice(from - runStart, a - runStart));
+        text += `<a${commandHref('file', pageId!, index, match)}>${escapeHtml(runText.slice(a - runStart, b - runStart))}</a>`;
+        from = b;
+      });
+      text += escapeHtml(runText.slice(from - runStart));
       if (!runCss) {
         html.push(text);
       } else {
@@ -109,6 +144,7 @@ export function renderLines(lines: Line[]): Rendered {
         html.push(`<span class="${name}">${text}</span>`);
       }
       runText = '';
+      runStart = end;
     };
     for (const segment of line) {
       const css = styleToCss(segment.style);
@@ -120,26 +156,65 @@ export function renderLines(lines: Line[]): Rendered {
       runText += segment.text;
     }
     endRun();
+  };
+  const pushRow = (index: number, inFold = false): void => {
+    if (!inFold) startRow();
+    html.push('<div class="l">');
+    pushLine(index);
     html.push('</div>');
+  };
+
+  let next = 0;
+  for (const { kind, start, end } of folds) {
+    while (next < start) pushRow(next++);
+    const repeat = kind === 'repeat';
+    const isOpen = pageId !== undefined && open?.has(start) === true;
+    const count = end - start;
+    const label = repeat ? `\u00d7${count}` : `${isOpen ? '\u25be' : '\u22ef'} ${count.toLocaleString('en-US')} lines`;
+    const rowClass = repeat ? 'l' : 'f';
+    startRow();
+    if (pageId === undefined) {
+      html.push(`<details><summary class="${rowClass}">`);
+      if (repeat) pushLine(next++);
+      html.push(`<b class="x" data-t="${label}"></b></summary>`);
+    } else {
+      html.push(`<div class="${rowClass}">`);
+      if (repeat) pushLine(next++);
+      const name = repeat ? `${count} equal lines` : `${count} hidden lines`;
+      html.push(`<a class="x" data-t="${label}" aria-label="${name}" aria-expanded="${isOpen}"${commandHref('fold', pageId, start)}></a></div>`);
+      // The link opens the fold, so the extension knows which folds are open. The search of the editor opens this element.
+      if (!isOpen) html.push('<details><summary hidden></summary>');
+    }
+    while (next < end) pushRow(next++, !isOpen);
+    if (!isOpen) html.push('</details>');
   }
+  while (next < lines.length) pushRow(next++);
   if (blocks) html.push('</div>');
 
+  let css = '';
   for (const [declarations, name] of classes) css += `.${name}{${declarations}}`;
   return { html: html.join(''), css, lineCount: lines.length };
 }
 
 const BASE_CSS = [
   'body{margin:0;padding:0;--bg:var(--vscode-editor-background,#1e1e1e);--fg:var(--vscode-editor-foreground,#d4d4d4);background:var(--bg);color:var(--fg)}',
-  'main{padding:.5em 0;line-height:var(--lh);counter-reset:n}',
+  'main{padding:.5em 0;line-height:var(--lh)}',
   // max-content keeps every line as wide as the longest one, so the sticky line numbers hold while scrolling sideways.
   '.nowrap{min-width:max-content}',
-  '.l{min-height:calc(var(--lh)*1em);padding:0 1ch;white-space:pre-wrap;overflow-wrap:anywhere}',
+  '.l,.f{min-height:calc(var(--lh)*1em);padding:0 1ch;white-space:pre-wrap;overflow-wrap:anywhere}',
   '.nowrap .l{white-space:pre}',
+  // A click opens a code location. It keeps the colors of the log and shows a line under the mouse only.
+  '.l a{color:inherit;text-decoration:none}.l a:hover{text-decoration:underline}',
+  // The count of a fold stays at the right edge when its line is wider than the screen.
+  '.l .x,.f .x{position:sticky;right:1ch;margin-left:1ch;font-weight:normal;color:var(--vscode-textLink-foreground,#3794ff);background:var(--bg);text-decoration:none;cursor:pointer;user-select:none;-webkit-user-select:none}',
+  '.f .x{margin-left:0;left:1ch}.x::after{content:attr(data-t)}.x:hover{text-decoration:underline}',
+  'summary{display:block;list-style:none;cursor:pointer}summary::-webkit-details-marker{display:none}summary[hidden]{display:none}',
   // The height of a skipped block is exact only without word wrap: then each line is one row. The last block
   // can be shorter, so it is never skipped. "auto" keeps the width of a block that was on the screen before.
-  `.nowrap .b:not(:last-child){content-visibility:auto;contain-intrinsic-size:auto 1px auto calc(var(--lh)*${BLOCK_LINES}em)}`,
-  '.nums .l{padding-left:calc(var(--g) + 2ch)}',
-  '.nums .l::before{counter-increment:n;content:counter(n);display:inline-block;position:sticky;left:0;width:var(--g);margin-left:calc(-1*var(--g) - 2ch);padding:0 1ch;text-align:right;color:var(--vscode-editorLineNumber-foreground,#858585);background:var(--bg);user-select:none;-webkit-user-select:none}',
+  `.nowrap .b:not(:last-child){content-visibility:auto;contain-intrinsic-size:auto 1px auto calc(var(--lh)*${BLOCK_ROWS}em)}`,
+  '.nums .l,.nums .f{padding-left:calc(var(--g) + 2ch)}',
+  '.nums .n{display:inline-block;position:sticky;left:0;z-index:1;width:var(--g);margin-left:calc(-1*var(--g) - 2ch);padding:0 1ch;text-align:right;color:var(--vscode-editorLineNumber-foreground,#858585);background:var(--bg);user-select:none;-webkit-user-select:none}',
+  '.n::before{content:attr(data-n)}.nums .f .x{left:calc(var(--g) + 2ch)}',
   '.notice{position:sticky;left:0;box-sizing:border-box;max-width:100vw;margin:0;padding:.5em 1ch;font-family:var(--vscode-font-family,sans-serif);font-size:var(--vscode-font-size,13px);color:var(--vscode-descriptionForeground,#999);border-bottom:1px solid var(--vscode-panel-border,#444)}',
   '.msg{padding:3em 2em;text-align:center;font-family:var(--vscode-font-family,sans-serif);font-size:var(--vscode-font-size,13px);color:var(--vscode-descriptionForeground,#999)}',
   '.msg h1{margin:0 0 .5em;font-size:1.3em;font-weight:normal;color:var(--fg)}',

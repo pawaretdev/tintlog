@@ -36,14 +36,26 @@ Set `tintlog.autoPreview` to `true` to open the preview to the side by itself. T
 
 ### Search
 
-Click the preview and press `Ctrl+F` (`Cmd+F` on macOS). The find widget of the editor highlights the matches and moves to the next or the previous match. The ANSI colors stay as they are.
+Click the preview and press `Ctrl+F` (`Cmd+F` on macOS). The find widget of the editor highlights the matches and moves to the next or the previous match. The ANSI colors stay as they are. The search also finds text in folded lines, and opens the fold.
+
+### Repeated lines
+
+Equal lines that follow each other show as one line with a count, such as `×48`. Lines that differ only in the time are equal, if the time contains hours, minutes and seconds, such as `09:41:02` or `2026-12-25T09:41:02.123Z`. Blank lines do not fold. Click the count to open or close the lines. To show every line, set `tintlog.collapseRepeats` to `false`.
+
+### Filter by color
+
+**TintLog: Filter by Color** lists the colors of the document with the number of lines for each. Choose one, for example Red, to see the lines with that text or background color, and 3 lines before and after each of them. The other lines fold into rows such as `⋯ 120 lines`, and a click opens them. To remove the filter, run the command again and choose **All lines**. The command also has a button in the title bar of the preview.
+
+### Open the code
+
+Click a line number to go to that line in the source. Click a path with a line number, such as `src/app.ts:42` or `/srv/app/src/app.ts:42:7`, to open that file at that line. The file must be inside the workspace.
 
 ### Copy
 
 - **TintLog: Copy Plain Text** copies the text of the source without escape sequences.
 - **TintLog: Copy ANSI Source** copies the source as it is, with its escape sequences.
 
-Both commands are in the Command Palette and in the `...` menu in the title bar of the preview. They copy the whole document, also when the preview shows only a part of it. They use the source of the preview that has the focus, or the document in the active editor.
+Both commands are in the Command Palette and in the `...` menu in the title bar of the preview. They copy the whole document, also when the preview shows only a part of it, folds lines or has a filter. They use the source of the preview that has the focus, or the document in the active editor.
 
 You can also select text in the preview. The selection holds plain text, without line numbers.
 
@@ -51,7 +63,7 @@ You can also select text in the preview. The selection holds plain text, without
 
 **TintLog: Export HTML** opens the rendered log as a new HTML document that is not saved yet. Save it to keep it. The page opens in a browser without TintLog, needs no other file and contains no script.
 
-The page uses the `dark` or `light` colors of `tintlog.theme`. If the setting is `auto`, the page is light when the editor theme is light, and dark in all other cases. The page holds the same part of the document as the preview, and the same message if the content is truncated.
+The page uses the `dark` or `light` colors of `tintlog.theme`. If the setting is `auto`, the page is light when the editor theme is light, and dark in all other cases. The page holds the same part of the document as the preview, with the same color filter and the same message if the content is truncated. All folds are closed, and a click opens them. Line numbers and paths are not links in this page.
 
 ## Commands
 
@@ -60,6 +72,7 @@ The page uses the `dark` or `light` colors of `tintlog.theme`. If the setting is
 | TintLog: Open Preview | `tintlog.openPreview` |
 | TintLog: Open Preview to the Side | `tintlog.openPreviewToSide` |
 | TintLog: Refresh Preview | `tintlog.refreshPreview` |
+| TintLog: Filter by Color | `tintlog.filterByColor` |
 | TintLog: Copy Plain Text | `tintlog.copyPlainText` |
 | TintLog: Copy ANSI Source | `tintlog.copyAnsiSource` |
 | TintLog: Export HTML | `tintlog.exportHtml` |
@@ -76,6 +89,7 @@ The page uses the `dark` or `light` colors of `tintlog.theme`. If the setting is
 | `tintlog.lineHeight` | `1.5` | Line height, as a multiple of the font size. |
 | `tintlog.lineNumbers` | `true` | Show the line numbers of the source file. |
 | `tintlog.wordWrap` | `false` | Wrap long lines. When off, the preview scrolls horizontally. |
+| `tintlog.collapseRepeats` | `true` | Show equal lines that follow each other as one line with a count. |
 | `tintlog.maxDocumentSize` | `5` | Maximum size of the text to render, in MB, from `0.01` to `20`. |
 
 A font name can contain letters, digits, spaces, dots, hyphens and underscores. TintLog ignores any other name. To use the font and the size of the editor, set `tintlog.fontFamily` to an empty value and `tintlog.fontSize` to `0`.
@@ -103,10 +117,12 @@ Only a real ESC character (U+001B) starts a sequence. The literal text `\x1b[31m
 ## Limits
 
 - The preview renders the first `tintlog.maxDocumentSize` MB of a document and at most 500,000 lines. One MB is 1,048,576 bytes of UTF-8 text. A message at the top of the preview tells you when the content is truncated and which limit applies.
-- With `tintlog.wordWrap` off, the editor lays out only the part of a long document that is on the screen. With word wrap on, it lays out the whole document, so a long document takes longer. In single runs on 2026-12-25, on macOS with VS Code 1.138.0, a log of 50,000 lines (4.4 MB) showed after 0.6 seconds, and a log of the same length after 1.4 seconds with word wrap on. A log of 200,000 lines (17.5 MB) showed after 1.3 seconds with `tintlog.maxDocumentSize` set to `20`. While that log was growing, the preview updated every 1.2 to 1.5 seconds.
+- With `tintlog.wordWrap` off, the editor lays out only the part of a long document that is on the screen. With word wrap on, it lays out the whole document, so a long document takes longer. In single runs on 2026-12-25, on macOS with VS Code 1.138.0, a log of 50,000 lines (4.3 MB) with a path on 4 of 5 lines showed after 0.9 seconds, and a click on a fold took 1 second. The same kind of log with 200,000 lines (17.3 MB) showed after 3.2 seconds with `tintlog.maxDocumentSize` set to `20`, and a click on a fold took 3.9 seconds.
 - Cursor movement, screen clearing and carriage returns are not emulated. Output that redraws itself, such as a progress bar, shows every frame one after the other.
 - The find widget does not show the number of matches and has no case-sensitive option.
-- An update moves the horizontal scroll position back to the left. The vertical position stays.
+- An update moves the horizontal scroll position back to the left. The vertical position stays. A click on a fold is also an update.
+- A fold that the search opened closes at the next update. A fold that you opened with a click stays open until you change the color filter, or until an edit above it changes its line numbers.
+- A path is a link only if it contains a folder, a file extension and a line number, and no space. Line numbers are links only if `tintlog.lineNumbers` is on.
 - An update removes the search highlight and a text selection. After it, Next Match starts from the top of the preview again. Set `tintlog.autoRefresh` to `false` while you search a file that changes.
 - The editor reports a change on disk only after a pause in the writes. In a test on macOS with VS Code 1.138.0, a file that got a new line every 50 ms did not update during 10 seconds of writes. A file that got a new line every 150 ms updated about 3 times a second.
 - Copy Plain Text removes carriage returns, so a file with CRLF line endings gives text with LF line endings.
@@ -118,6 +134,7 @@ Only a real ESC character (U+001B) starts a sequence. The literal text `\x1b[31m
 
 - The extension never changes your documents and never writes a file. Export HTML opens a new document, and only you can save it.
 - The webview runs with scripts disabled and with no access to local resources. Search uses the find widget of the editor, so it needs no script in the page.
+- A link in the preview can run 3 commands of TintLog and no other command: open a fold, go to a line of the source, and open a file at a line. The links contain only numbers. A path from a log opens only if it is a file inside the workspace.
 - The page has a Content Security Policy of `default-src 'none'` and one style sheet that is allowed by a nonce.
 - All text from the file is HTML-escaped. Log content is never interpreted as HTML.
 - Every generated CSS value comes from fixed strings, clamped numbers and font names that pass an allow-list of characters.
@@ -130,7 +147,7 @@ Only a real ESC character (U+001B) starts a sequence. The literal text `\x1b[31m
 
 `npm test` compiles the TypeScript sources and runs the unit tests with the Node.js test runner. To try the extension, open this folder in VS Code and press F5. A new window opens the `examples` folder, which contains `demo.log`.
 
-There is also a test that runs inside a real extension host. It checks the automatic preview, opens previews for a file and for an unsaved document, edits the unsaved document, changes a file on disk, changes a setting, runs the copy and export commands and checks the rendered pages. It needs the path of the editor binary and a POSIX shell:
+There is also a test that runs inside a real extension host. It checks the automatic preview, opens previews for a file and for an unsaved document, edits the unsaved document, changes a file on disk, changes a setting, opens folds, applies a color filter, opens code locations, runs the copy and export commands and checks the rendered pages. It needs the path of the editor binary and a POSIX shell:
 
     VSCODE_BIN="/path/to/editor/binary" npm run test:host
 
@@ -152,6 +169,7 @@ The source files:
 | --- | --- |
 | `src/core/parser.ts` | State-machine ANSI parser and the plain text function. No dependency on VS Code. |
 | `src/core/colors.ts` | Color resolver for the 16-color, 256-color and RGB forms. No dependency on VS Code. |
+| `src/core/folds.ts` | Finds repeated lines, colors and code locations. No dependency on VS Code. |
 | `src/render/html.ts` | Renders parsed lines to an HTML page. No dependency on VS Code. |
 | `src/extension.ts` | Commands, the preview panels, automatic refresh and settings. |
 

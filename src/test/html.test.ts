@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { test } from 'node:test';
+import type { Fold } from '../core/folds';
 import { DEFAULT_STYLE, parseAnsi } from '../core/parser';
 import { escapeHtml, fontFamilyCss, renderLines, renderMessage, renderPage, styleToCss, truncateUtf8 } from '../render/html';
 
@@ -45,20 +46,69 @@ test('reuses one class per style and merges segments that look the same', () => 
   assert.equal(lineCount, 3);
 });
 
-test('groups the lines of a long document in blocks and keeps the line numbers', () => {
+test('groups the lines of a long document in blocks', () => {
   const long = (count: number) => render(Array.from({ length: count }, (_, i) => `${i + 1}`).join('\n'));
   assert.ok(!long(500).html.includes('class="b'));
-  const { html, css, lineCount } = long(1001);
+  const { html, lineCount } = long(1001);
   assert.equal(lineCount, 1001);
-  assert.equal(css, [0, 1, 2].map((n) => `.b${n}>:first-child{counter-reset:n ${n * 500}}`).join(''));
-  assert.ok(html.startsWith('<div class="b b0"><div class="l">1</div><div class="l">2</div>'));
-  assert.ok(html.includes('<div class="l">500</div></div><div class="b b1"><div class="l">501</div>'));
-  assert.ok(html.endsWith('<div class="l">1000</div></div><div class="b b2"><div class="l">1001</div></div>'));
+  assert.ok(html.startsWith('<div class="b"><div class="l">1</div><div class="l">2</div>'));
+  assert.ok(html.includes('<div class="l">500</div></div><div class="b"><div class="l">501</div>'));
+  assert.ok(html.endsWith('<div class="l">1000</div></div><div class="b"><div class="l">1001</div></div>'));
   // The browser skips the blocks that are not on the screen. The last block is never skipped: it can be shorter.
   assert.ok(
     renderPage(long(1001), { nonce: NONCE }).includes(
       '.nowrap .b:not(:last-child){content-visibility:auto;contain-intrinsic-size:auto 1px auto calc(var(--lh)*500em)}',
     ),
+  );
+});
+
+const REPEAT: Fold = { kind: 'repeat', start: 1, end: 4 };
+const command = (name: string, args: string): string => `href="command:tintlog.page.${name}?${args}"`;
+
+test('a closed fold hides its lines but keeps them in the page', () => {
+  const lines = parseAnsi('a\nb\nb\nb\nc');
+  const closed = renderLines(lines, { lineNumbers: true, pageId: 7, folds: [REPEAT] }).html;
+  const number = (n: number): string => `<a class="n" data-n="${n}" ${command('line', `%5B7%2C${n - 1}%5D`)} tabindex="-1"></a>`;
+  const badge = (open: boolean): string =>
+    `<a class="x" data-t="×3" aria-label="3 equal lines" aria-expanded="${open}" ${command('fold', '%5B7%2C1%5D')}></a>`;
+  const row = (n: number, text: string): string => `<div class="l">${number(n)}${text}</div>`;
+  assert.equal(
+    closed,
+    row(1, 'a') + row(2, `b${badge(false)}`) + `<details><summary hidden></summary>${row(3, 'b')}${row(4, 'b')}</details>` + row(5, 'c'),
+  );
+  const open = renderLines(lines, { lineNumbers: true, pageId: 7, folds: [REPEAT], open: new Set([1]) }).html;
+  assert.equal(open, row(1, 'a') + row(2, `b${badge(true)}`) + row(3, 'b') + row(4, 'b') + row(5, 'c'));
+});
+
+test('a filter fold has its own row', () => {
+  const folds: Fold[] = [{ kind: 'filter', start: 0, end: 2 }];
+  const { html } = renderLines(parseAnsi('a\nb\nc'), { pageId: 1, folds });
+  assert.ok(html.startsWith('<div class="f"><a class="x" data-t="⋯ 2 lines"'));
+  assert.ok(html.endsWith('<div class="l">a</div><div class="l">b</div></details><div class="l">c</div>'));
+});
+
+test('lines in a closed fold do not count as rows of a block', () => {
+  const lines = parseAnsi(Array.from({ length: 1500 }, (_, i) => `${i}`).join('\n'));
+  const folds: Fold[] = [{ kind: 'filter', start: 10, end: 910 }];
+  // The first block has 10 lines, the row of the fold and 489 lines after it.
+  const blocks = renderLines(lines, { pageId: 1, folds }).html.split('<div class="b">').slice(1);
+  assert.equal(blocks.length, 2);
+  assert.ok(blocks[1].startsWith('<div class="l">1399</div>'));
+  // The lines of an open fold are rows.
+  assert.equal(renderLines(lines, { pageId: 1, folds, open: new Set([10]) }).html.split('<div class="b">').length - 1, 4);
+});
+
+test('a page for a browser folds without command links', () => {
+  const { html } = renderLines(parseAnsi('a\nsrc/b.ts:1\nsrc/b.ts:1\nsrc/b.ts:1'), { lineNumbers: true, folds: [REPEAT], open: new Set([1]) });
+  assert.ok(html.includes('<details><summary class="l"><a class="n" data-n="2"></a>src/b.ts:1<b class="x" data-t="×3"></b></summary>'));
+  assert.doesNotMatch(html, /href|command:/);
+});
+
+test('links a code location across styles and puts numbers only in the link', () => {
+  const link = (text: string): string => `<a ${command('file', '%5B1%2C0%2C0%5D')}>${text}</a>`;
+  assert.equal(
+    renderLines(parseAnsi(`at ${ESC}[36msrc/b.ts${ESC}[0m:${ESC}[33m12${ESC}[0m!`), { pageId: 1 }).html,
+    `<div class="l">at <span class="s0">${link('src/b.ts')}</span>${link(':')}<span class="s1">${link('12')}</span>!</div>`,
   );
 });
 

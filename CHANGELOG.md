@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 0.4.0
+
+### Added
+- Equal lines that follow each other show as one line with a count, such as `×48`. Click the count to open them. Lines that differ only in the time are equal
+- `tintlog.collapseRepeats` setting to turn that off
+- `TintLog: Filter by Color` command to show only the lines with a color and the lines around them
+- Click a line number to go to that line in the source
+- Click a path such as `src/app.ts:42` to open that file of the workspace at that line
+
+### Changed
+- Documents of several MB take longer to show than in 0.3.0, because the page is larger: line numbers and paths are now links
+
 ## 0.3.0
 
 ### Added

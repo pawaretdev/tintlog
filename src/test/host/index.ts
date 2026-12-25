@@ -7,7 +7,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { previewHtml, render } from '../../extension';
+import { previewOf, render, setFilter } from '../../extension';
 
 const ESC = '\u001b';
 const NONCE = 'aG9zdHRlc3Q=';
@@ -51,6 +51,7 @@ async function holds(what: string, check: () => boolean): Promise<void> {
   }
 }
 
+const previewHtml = (uri: vscode.Uri): string | undefined => previewOf(uri)?.panel.webview.html;
 const shows = (uri: vscode.Uri, text: string) => (): boolean => previewHtml(uri)?.includes(text) === true;
 
 export async function run(): Promise<void> {
@@ -133,8 +134,8 @@ export async function run(): Promise<void> {
   assert.ok(render(await untitled(''), NONCE).includes('Nothing to preview'));
 
   // A document over the size limit is cut, and the page says so. 0.01 MB is 10,485 bytes.
-  // Each line is 34 characters and 100 bytes with its newline, so a count of characters would not cut it.
-  const thai = await untitled(Array.from({ length: 150 }, () => 'ก'.repeat(33)).join('\n'));
+  // Each line is 36 characters and 100 bytes with its newline, so a count of characters would not cut it.
+  const thai = await untitled(Array.from({ length: 150 }, (_, i) => `${100 + i}${'ก'.repeat(32)}`).join('\n'));
   assert.ok(!render(thai, NONCE).includes('Preview truncated'));
   await config.update('maxDocumentSize', 0.01, vscode.ConfigurationTarget.Global);
   try {
@@ -173,6 +174,86 @@ export async function run(): Promise<void> {
   assert.ok(exported.getText().includes('<span class="s0">http</span> POST /v1/direct-topup 200'));
   await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
   await waitFor('the exported document to close', () => !vscode.workspace.textDocuments.includes(exported));
+
+  // Folds, the color filter and the links to code. The workspace is the examples folder, so its demo.log is a file to open.
+  const linkFolder = await fs.mkdtemp(path.join(os.tmpdir(), 'tintlog-links-'));
+  try {
+    const outside = path.join(linkFolder, 'secret.txt');
+    await fs.writeFile(outside, 'secret');
+    const paths = ['./demo.log:3:2', `${file.fsPath}:4`, `../${path.basename(linkFolder)}/secret.txt:1`, `${outside}:1`, './missing.log:1'];
+    const lines = ['09:41:01 wait', '09:41:02 wait', '09:41:03 wait', ...paths, ...'abcdefgh', `${ESC}[31mred${ESC}[0m`];
+    const log = vscode.Uri.file(path.join(linkFolder, 'links.log'));
+    await fs.writeFile(log.fsPath, lines.join('\n'));
+    await vscode.commands.executeCommand('tintlog.openPreview', log);
+    await waitFor('the preview of links.log', shows(log, 'data-t="×3" aria-label="3 equal lines" aria-expanded="false"'));
+    const preview = previewOf(log)!;
+    const lineCount = (): number | undefined => previewHtml(log)?.match(/<div class="l">/g)?.length;
+    assert.equal(lineCount(), lines.length);
+
+    // A fold opens, and it stays open after the file changes.
+    await vscode.commands.executeCommand('tintlog.page.fold', preview.id, 0);
+    assert.ok(shows(log, 'aria-expanded="true"')());
+    assert.equal(lineCount(), lines.length);
+    // The file system watcher starts a moment after the preview opens, so one write can go unseen.
+    const writer = setInterval(() => void fs.writeFile(log.fsPath, [...lines, 'new line'].join('\n')), 500);
+    try {
+      await waitFor('the fold after an update', shows(log, 'new line'));
+    } finally {
+      clearInterval(writer);
+    }
+    assert.ok(shows(log, 'aria-expanded="true"')());
+    await vscode.commands.executeCommand('tintlog.page.fold', preview.id, 0);
+    assert.ok(shows(log, 'aria-expanded="false"')());
+
+    // Wrong arguments open no fold.
+    for (const args of [['0'], [-1], [0.5], []]) await vscode.commands.executeCommand('tintlog.page.fold', preview.id, ...args);
+    assert.equal(preview.open.size, 0);
+
+    // The filter keeps the red line and the lines around it.
+    await setFilter(preview, 'Red');
+    assert.ok(shows(log, 'data-t="⋯ 13 lines"')());
+    assert.ok(shows(log, 'Filter: lines with Red.')());
+    assert.equal(lineCount(), lines.length + 1);
+    await setFilter(preview, undefined);
+    assert.ok(!shows(log, 'Filter:')());
+
+    // A line number opens the source at that line.
+    const at = (uri: vscode.Uri, line: number, column = 0) => (): boolean => {
+      const editor = vscode.window.activeTextEditor;
+      return editor?.document.uri.toString() === uri.toString() && editor.selection.active.isEqual(new vscode.Position(line, column));
+    };
+    await vscode.commands.executeCommand('tintlog.page.line', preview.id, 5);
+    await waitFor('the source at line 6', at(log, 5));
+
+    // A path opens a file of the workspace at its line. Nothing outside the workspace opens.
+    await vscode.commands.executeCommand('tintlog.page.file', preview.id, 3, 0);
+    await waitFor('demo.log at line 3', at(file, 2, 1));
+    await vscode.commands.executeCommand('tintlog.page.file', preview.id, 4, 0);
+    await waitFor('demo.log at line 4', at(file, 3));
+    for (const line of [5, 6, 7]) await vscode.commands.executeCommand('tintlog.page.file', preview.id, line, 0);
+    // Wrong arguments do nothing.
+    for (const args of [[preview.id], [preview.id, -1, 0], [preview.id, '3', 0], [9999, 3, 0], [preview.id, 3, 99], [preview.id, 9999, 0]]) {
+      await vscode.commands.executeCommand('tintlog.page.file', ...args);
+    }
+    await holds('only demo.log opens', at(file, 3));
+    assert.ok(!vscode.workspace.textDocuments.some((each) => each.uri.fsPath.endsWith('secret.txt')));
+
+    // An exported page has the folds but no link that runs a command.
+    const exportPage = render(await vscode.workspace.openTextDocument(log), NONCE, preview, 'dark');
+    assert.ok(exportPage.includes('<details><summary class="l">'));
+    assert.ok(!exportPage.includes('command:'));
+
+    await config.update('collapseRepeats', false, vscode.ConfigurationTarget.Global);
+    await vscode.commands.executeCommand('tintlog.openPreview', log);
+    await waitFor('the preview without folds', () => !shows(log, 'data-t=')());
+  } finally {
+    await config.update('collapseRepeats', undefined, vscode.ConfigurationTarget.Global);
+    const tabs = vscode.window.tabGroups.all.flatMap((group) => group.tabs).filter((tab) => tab.label.endsWith('links.log'));
+    await vscode.window.tabGroups.close(tabs);
+    await fs.rm(linkFolder, { recursive: true, force: true });
+  }
+  await expectPreviews('Preview demo.log');
+  await vscode.window.showTextDocument(document, vscode.ViewColumn.One);
 
   // A second document gets its own preview. An unsaved document works too.
   const draft = await untitled(`${ESC}[31mred one${ESC}[0m`);

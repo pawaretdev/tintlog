@@ -2,7 +2,7 @@
   "name": "tintlog",
   "displayName": "TintLog",
   "description": "Make raw terminal output readable. A read-only preview that renders ANSI colors and text styles in log files.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "pawaretdev",
   "license": "MIT",
   "repository": {
@@ -60,6 +60,12 @@
         "command": "tintlog.exportHtml",
         "title": "Export HTML",
         "category": "TintLog"
+      },
+      {
+        "command": "tintlog.filterByColor",
+        "title": "Filter by Color",
+        "category": "TintLog",
+        "icon": "$(filter)"
       }
     ],
     "menus": {
@@ -71,6 +77,11 @@
         },
         {
           "command": "tintlog.refreshPreview",
+          "when": "activeWebviewPanelId == 'tintlog.preview'",
+          "group": "navigation"
+        },
+        {
+          "command": "tintlog.filterByColor",
           "when": "activeWebviewPanelId == 'tintlog.preview'",
           "group": "navigation"
         },
@@ -147,6 +158,11 @@
           "type": "boolean",
           "default": false,
           "description": "Wrap long lines. When off, the preview scrolls horizontally."
+        },
+        "tintlog.collapseRepeats": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show equal lines that follow each other as one line with a count. Lines that differ only in the time are equal. Click the count to open or close them."
         },
         "tintlog.maxDocumentSize": {
           "type": "number",

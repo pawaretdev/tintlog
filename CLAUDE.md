@@ -26,6 +26,7 @@ VSCODE_BIN="/path/to/editor/binary" npm run test:host   # test inside a real ext
 
 - `src/core/parser.ts`: state-machine ANSI parser and `toPlainText`. No `vscode` import.
 - `src/core/colors.ts`: color resolver and the fixed dark and light palettes. No `vscode` import.
+- `src/core/folds.ts`: which lines fold, for the color filter and for repeated lines. No `vscode` import.
 - `src/render/html.ts`: parsed lines to an HTML page. No `vscode` import, no DOM.
 - `src/extension.ts`: commands, one preview panel for each document, automatic refresh, settings.
 - `src/test/*.test.ts`: unit tests. `src/test/host/index.ts`: the extension host test.
@@ -45,12 +46,18 @@ Read-only:
 Security of the preview:
 
 - The webview runs with `enableScripts: false` and `localResourceRoots: []`. The page has the CSP `default-src 'none'` and one style element with a nonce. Do not add a script, an inline `style` attribute or an external resource without a decision from Pawaret: the Security section of the README promises all of this.
+- `enableCommandUris` is a list with the TintLog commands that the page needs, never `true`. A command that the page can call treats its arguments as untrusted. A path from a log opens only an existing file inside the workspace. An exported page has no command link.
 - All text from the source goes through `escapeHtml`. Every CSS value comes from fixed strings, clamped numbers or an allow-list. Treat setting values as untrusted.
 
 Parser:
 
-- A newline always ends an escape sequence, also a broken one. The preview has exactly one line for each line of the source, and `toPlainText` parses each line alone. Keep this when you change the state machine.
+- A newline always ends an escape sequence, also a broken one. The page has exactly one line element for each line of the source, with its source line number. A closed fold hides lines, but they stay in the page, so search finds them. Also, `toPlainText` parses each line alone. Keep this when you change the state machine.
 - Only a real ESC character (U+001B) starts a sequence. The literal text `\x1b[31m` stays plain text.
+
+Folds:
+
+- The extension keeps which folds are open, because an update loads the page again and closes them.
+- Copy Plain Text and Copy ANSI Source ignore folds and the color filter. They copy the whole source.
 
 Automatic refresh:
 
