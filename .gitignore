@@ -1,0 +1,10 @@
+node_modules/
+out/
+*.vsix
+.vscode-test/
+*.local.md
+.claude/
+.impeccable/
+# Working notes and the build brief stay local.
+STATE.md
+REQUIREMENTS.md

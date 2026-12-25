@@ -1,0 +1,17 @@
+[0;35mhttp[0m POST /v1/direct-topup 200
+[0;32minfo[0m Direct topup credited service: [1mDirectTopupService[0m amount: [1m1000[0m
+[1;31merror[0m [1mDatabase connection failed[0m
+[0;33mwarn[0m Retry in 5s	attempt=2	queue=topup
+
+Styles: [1mbold[0m [2mdim[0m [3mitalic[0m [4munderline[0m [21mdouble[0m [9mstrike[0m [7minverse[0m [4;9mboth[0m hidden:[[8msecret[0m]
+Standard: [30m 30 [0m[31m 31 [0m[32m 32 [0m[33m 33 [0m[34m 34 [0m[35m 35 [0m[36m 36 [0m[37m 37 [0m [40m 40 [0m[41m 41 [0m[42m 42 [0m[43m 43 [0m[44m 44 [0m[45m 45 [0m[46m 46 [0m[47m 47 [0m
+Bright:   [90m 90 [0m[91m 91 [0m[92m 92 [0m[93m 93 [0m[94m 94 [0m[95m 95 [0m[96m 96 [0m[97m 97 [0m [100m 100[0m[101m 101[0m[102m 102[0m[103m 103[0m[104m 104[0m[105m 105[0m[106m 106[0m[107m 107[0m
+256:      [48;5;16m [48;5;22m [48;5;28m [48;5;34m [48;5;40m [48;5;46m [48;5;52m [48;5;58m [48;5;64m [48;5;70m [48;5;76m [48;5;82m [48;5;88m [48;5;94m [48;5;100m [48;5;106m [48;5;112m [48;5;118m [48;5;124m [48;5;130m [48;5;136m [48;5;142m [48;5;148m [48;5;154m [48;5;160m [48;5;166m [48;5;172m [48;5;178m [48;5;184m [48;5;190m [48;5;196m [48;5;202m [48;5;208m [48;5;214m [48;5;220m [48;5;226m [0m [48;5;232m [48;5;233m [48;5;234m [48;5;235m [48;5;236m [48;5;237m [48;5;238m [48;5;239m [48;5;240m [48;5;241m [48;5;242m [48;5;243m [48;5;244m [48;5;245m [48;5;246m [48;5;247m [48;5;248m [48;5;249m [48;5;250m [48;5;251m [48;5;252m [48;5;253m [48;5;254m [48;5;255m [0m
+TrueColor [48;2;255;0;160m [48;2;250;5;160m [48;2;245;10;160m [48;2;240;15;160m [48;2;235;20;160m [48;2;230;25;160m [48;2;225;30;160m [48;2;220;35;160m [48;2;215;40;160m [48;2;210;45;160m [48;2;205;50;160m [48;2;200;55;160m [48;2;195;60;160m [48;2;190;65;160m [48;2;185;70;160m [48;2;180;75;160m [48;2;175;80;160m [48;2;170;85;160m [48;2;165;90;160m [48;2;160;95;160m [48;2;155;100;160m [48;2;150;105;160m [48;2;145;110;160m [48;2;140;115;160m [48;2;135;120;160m [48;2;130;125;160m [48;2;125;130;160m [48;2;120;135;160m [48;2;115;140;160m [48;2;110;145;160m [48;2;105;150;160m [48;2;100;155;160m [48;2;95;160;160m [48;2;90;165;160m [48;2;85;170;160m [48;2;80;175;160m [48;2;75;180;160m [48;2;70;185;160m [48;2;65;190;160m [48;2;60;195;160m [48;2;55;200;160m [48;2;50;205;160m [48;2;45;210;160m [48;2;40;215;160m [48;2;35;220;160m [48;2;30;225;160m [48;2;25;230;160m [48;2;20;235;160m [0m [38;2;255;128;0morange text[0m
+Thai:     [36mสวัสดีครับ[0m ระบบเติมเงินสำเร็จ [1;32mเรียบร้อย[0m
+Emoji:    [32m✅ passed[0m [31m❌ failed[0m 🎉 👨‍👩‍👧
+Not SGR:  cursor[2A clear[2J title]0;My title link:]8;;https://example.com\example]8;;\ (these sequences are dropped)
+Literal:  \x1b[31m is plain text, and <b>HTML</b> & "quotes" are not interpreted
+Carried:  [34mthis blue style continues
+onto the next line until a reset[0m.
+Long:     [90mxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx [0m[90mxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx [0m[90mxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx [0m[90mxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx [0m[90mxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx [0m[90mxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx [0m[90mxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx [0m[90mxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx [0mend

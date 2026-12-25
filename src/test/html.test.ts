@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { DEFAULT_STYLE, parseAnsi } from '../core/parser';
+import { escapeHtml, renderLines, renderMessage, renderPage, styleToCss } from '../render/html';
+
+const ESC = '\u001b';
+const NONCE = 'dGVzdG5vbmNl';
+const render = (input: string) => renderLines(parseAnsi(input));
+
+test('escapes text so log content is never read as HTML', () => {
+  assert.equal(escapeHtml(`<a href="x" onclick='y'>&</a>`), '&lt;a href=&quot;x&quot; onclick=&#39;y&#39;&gt;&amp;&lt;/a&gt;');
+  const { html } = render(`<script>alert(1)</script>${ESC}[31m<img src=x onerror=alert(1)>`);
+  assert.equal(
+    html,
+    '<div class="l">&lt;script&gt;alert(1)&lt;/script&gt;<span class="s0">&lt;img src=x onerror=alert(1)&gt;</span></div>',
+  );
+});
+
+test('renders the example from the product spec', () => {
+  const { html, css } = render(`${ESC}[0;35mhttp${ESC}[0m POST /api/users 200\n${ESC}[1;31merror${ESC}[0m failed`);
+  assert.equal(
+    html,
+    '<div class="l"><span class="s0">http</span> POST /api/users 200</div>' +
+      '<div class="l"><span class="s1">error</span> failed</div>',
+  );
+  assert.equal(
+    css,
+    '.s0{color:var(--vscode-terminal-ansiMagenta,#bc3fbc)}' +
+      '.s1{color:var(--vscode-terminal-ansiRed,#cd3131);font-weight:bold}',
+  );
+});
+
+test('reuses one class per style and merges segments that look the same', () => {
+  // The second SGR changes nothing visible, so A and B share one span. C reuses the class.
+  const { html, css, lineCount } = render(`${ESC}[31mA${ESC}[31mB${ESC}[0m-${ESC}[31mC\n\nplain`);
+  assert.equal(
+    html,
+    '<div class="l"><span class="s0">AB</span>-<span class="s0">C</span></div>' +
+      '<div class="l"></div>' +
+      '<div class="l"><span class="s0">plain</span></div>',
+  );
+  assert.equal(css, '.s0{color:var(--vscode-terminal-ansiRed,#cd3131)}');
+  assert.equal(lineCount, 3);
+});
+
+test('maps every style to CSS', () => {
+  const css = (overrides: object) => styleToCss({ ...DEFAULT_STYLE, ...overrides });
+  assert.equal(css({}), '');
+  assert.equal(css({ blink: true }), '');
+  assert.equal(css({ dim: true, italic: true }), 'opacity:.6;font-style:italic');
+  assert.equal(css({ underline: 1, strike: true }), 'text-decoration:underline line-through');
+  assert.equal(css({ underline: 2 }), 'text-decoration:underline double');
+  assert.equal(css({ strike: true }), 'text-decoration:line-through');
+  assert.equal(css({ hidden: true, fg: { kind: 'palette', index: 196 } }), 'color:transparent');
+  assert.equal(css({ bg: { kind: 'rgb', r: 0, g: 0, b: 255 } }), 'background-color:#0000ff');
+});
+
+test('inverse swaps the colors and uses the theme colors as defaults', () => {
+  const css = (overrides: object) => styleToCss({ ...DEFAULT_STYLE, inverse: true, ...overrides });
+  assert.equal(css({}), 'color:var(--bg);background-color:var(--fg)');
+  assert.equal(css({ fg: { kind: 'palette', index: 196 } }), 'color:var(--bg);background-color:#ff0000');
+  assert.equal(
+    css({ fg: { kind: 'palette', index: 196 }, bg: { kind: 'palette', index: 21 } }),
+    'color:#0000ff;background-color:#ff0000',
+  );
+});
+
+test('drops a color that is not valid instead of writing bad CSS', () => {
+  assert.equal(styleToCss({ ...DEFAULT_STYLE, bold: true, fg: { kind: 'palette', index: 999 } }), 'font-weight:bold');
+  assert.equal(styleToCss({ ...DEFAULT_STYLE, fg: { kind: 'rgb', r: NaN, g: 0, b: 0 } }), '');
+});
+
+test('the page has a strict CSP, no script and no inline style attribute', () => {
+  const page = renderPage(render(`${ESC}[31mred${ESC}[0m\nสวัสดี 🎉`), { nonce: NONCE, lineNumbers: true });
+  assert.ok(page.includes(`content="default-src 'none'; style-src 'nonce-${NONCE}'"`));
+  assert.ok(page.includes(`<style nonce="${NONCE}">`));
+  assert.ok(page.includes('<body class="nums nowrap">'));
+  assert.ok(page.includes('สวัสดี 🎉'));
+  assert.doesNotMatch(page, /<script|style="|\son\w+=/);
+});
+
+test('clamps settings and rejects values that are not numbers', () => {
+  const content = render('x');
+  const main = (options: object): string => /main\{font-size:[^}]*\}/.exec(renderPage(content, { nonce: NONCE, ...options }))![0];
+  assert.equal(main({}), 'main{font-size:var(--vscode-editor-font-size,13px);--lh:1.5;--g:1ch}');
+  assert.equal(main({ fontSize: 14, lineHeight: 2 }), 'main{font-size:14px;--lh:2;--g:1ch}');
+  assert.equal(main({ fontSize: 9999, lineHeight: 0 }), 'main{font-size:64px;--lh:1;--g:1ch}');
+  assert.equal(
+    main({ fontSize: '12px}body{display:none', lineHeight: NaN }),
+    'main{font-size:var(--vscode-editor-font-size,13px);--lh:1.5;--g:1ch}',
+  );
+});
+
+test('sets the classes for line numbers and word wrap', () => {
+  const content = render('x');
+  assert.ok(renderPage(content, { nonce: NONCE }).includes('<body class="nowrap">'));
+  assert.ok(renderPage(content, { nonce: NONCE, lineNumbers: true, wordWrap: true }).includes('<body class="nums">'));
+});
+
+test('a fixed theme redefines the theme colors, and any other value follows the editor', () => {
+  const content = render('x');
+  const css = (theme: unknown): string => /<style[^>]*>(.*)<\/style>/.exec(renderPage(content, { nonce: NONCE, theme }))![1];
+  const auto = css('auto');
+  assert.ok(!auto.includes('--vscode-editor-background:'));
+  assert.ok(css('light').includes('body{--vscode-editor-background:#ffffff;--vscode-editor-foreground:#3b3b3b;'));
+  assert.ok(css('light').includes(';--vscode-terminal-ansiRed:#cd3131;--vscode-terminal-ansiGreen:#107c10;'));
+  assert.ok(css('light').includes(';--vscode-terminal-ansiBrightWhite:#a5a5a5}main{'));
+  assert.ok(css('dark').includes('body{--vscode-editor-background:#1e1e1e;'));
+  assert.ok(css('dark').includes(';--vscode-terminal-ansiBrightBlack:#666666;'));
+  // A setting value never reaches the style sheet.
+  for (const bad of ['Light', 'light}body{display:none', 'constructor', '__proto__', 7, null, undefined]) {
+    assert.equal(css(bad), auto);
+  }
+});
+
+test('escapes the notice and the message page', () => {
+  const page = renderPage(render('x'), { nonce: NONCE, notice: '<b>cut</b>' });
+  assert.ok(page.includes('<p class="notice">&lt;b&gt;cut&lt;/b&gt;</p>'));
+  const message = renderMessage('Oops <1>', 'a & b', NONCE);
+  assert.ok(message.includes('<h1>Oops &lt;1&gt;</h1><p>a &amp; b</p>'));
+});
+
+test('rejects a nonce that could break out of the attribute', () => {
+  assert.throws(() => renderMessage('t', 'd', `x" onload="alert(1)`));
+});

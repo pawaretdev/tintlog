@@ -1,0 +1,156 @@
+{
+  "name": "tintlog",
+  "displayName": "TintLog",
+  "description": "Make raw terminal output readable. A read-only preview that renders ANSI colors and text styles in log files.",
+  "version": "0.2.0",
+  "publisher": "pawaretdev",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/pawaretdev/tintlog.git"
+  },
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Visualization",
+    "Other"
+  ],
+  "keywords": [
+    "ansi",
+    "log",
+    "color",
+    "terminal",
+    "escape sequences"
+  ],
+  "main": "./out/extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "commands": [
+      {
+        "command": "tintlog.openPreview",
+        "title": "Open Preview",
+        "category": "TintLog"
+      },
+      {
+        "command": "tintlog.openPreviewToSide",
+        "title": "Open Preview to the Side",
+        "category": "TintLog",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "tintlog.refreshPreview",
+        "title": "Refresh Preview",
+        "category": "TintLog",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "tintlog.copyPlainText",
+        "title": "Copy Plain Text",
+        "category": "TintLog"
+      },
+      {
+        "command": "tintlog.copyAnsiSource",
+        "title": "Copy ANSI Source",
+        "category": "TintLog"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "tintlog.openPreviewToSide",
+          "when": "resourceExtname =~ /^\\.(log|ansi|ans|out)$/ || resourceLangId == log",
+          "group": "navigation"
+        },
+        {
+          "command": "tintlog.refreshPreview",
+          "when": "activeWebviewPanelId == 'tintlog.preview'",
+          "group": "navigation"
+        },
+        {
+          "command": "tintlog.copyPlainText",
+          "when": "activeWebviewPanelId == 'tintlog.preview'",
+          "group": "1_copy@1"
+        },
+        {
+          "command": "tintlog.copyAnsiSource",
+          "when": "activeWebviewPanelId == 'tintlog.preview'",
+          "group": "1_copy@2"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "TintLog",
+      "properties": {
+        "tintlog.theme": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "dark",
+            "light"
+          ],
+          "enumDescriptions": [
+            "Follow the color theme of the editor.",
+            "Always use the dark colors.",
+            "Always use the light colors."
+          ],
+          "default": "auto",
+          "description": "Colors of the preview."
+        },
+        "tintlog.autoRefresh": {
+          "type": "boolean",
+          "default": true,
+          "description": "Update the preview when the source changes. Turn this off to keep the search highlight and a text selection in place while a file changes. The Refresh Preview command still works."
+        },
+        "tintlog.fontSize": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 64,
+          "description": "Font size of the preview in pixels. 0 uses the editor font size. Values from 1 to 5 also use the editor font size."
+        },
+        "tintlog.lineHeight": {
+          "type": "number",
+          "default": 1.5,
+          "minimum": 1,
+          "maximum": 3,
+          "description": "Line height of the preview, as a multiple of the font size."
+        },
+        "tintlog.lineNumbers": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the line numbers of the source file."
+        },
+        "tintlog.wordWrap": {
+          "type": "boolean",
+          "default": false,
+          "description": "Wrap long lines. When off, the preview scrolls horizontally."
+        },
+        "tintlog.maxLines": {
+          "type": "integer",
+          "default": 10000,
+          "minimum": 100,
+          "maximum": 100000,
+          "description": "Maximum number of lines to render. Higher values use more memory."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p .",
+    "watch": "tsc -w -p .",
+    "test": "npm run compile && node --test \"out/test/*.test.js\"",
+    "test:host": "npm run compile && \"${VSCODE_BIN:?Set VSCODE_BIN to the path of the editor binary}\" --user-data-dir=\"$PWD/.vscode-test/user\" --extensions-dir=\"$PWD/.vscode-test/extensions\" --extensionDevelopmentPath=\"$PWD\" --extensionTestsPath=\"$PWD/out/test/host/index.js\" --disable-workspace-trust --skip-welcome --skip-release-notes --disable-updates \"$PWD/examples\"",
+    "package": "vsce package --no-dependencies",
+    "publish:vscode": "vsce publish --no-dependencies",
+    "publish:ovsx": "ovsx publish --no-dependencies"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "~1.75.0",
+    "@vscode/vsce": "^4.1.1",
+    "ovsx": "^1.5.0",
+    "typescript": "^5.6.0"
+  }
+}

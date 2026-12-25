@@ -1,0 +1,168 @@
+/**
+ * Renders parsed lines to an HTML page. Pure functions: no VS Code, no DOM.
+ *
+ * Security rules:
+ * - All text from the source file goes through escapeHtml.
+ * - The page has no script and no inline style attribute. Each unique style
+ *   becomes one class in a single style element that carries the CSP nonce.
+ * - Style values come only from fixed strings and clamped numbers.
+ */
+import { ANSI_16_DARK, ANSI_16_LIGHT, ansiVariable, resolveColor } from '../core/colors';
+import type { Line, Style } from '../core/parser';
+
+const HTML_ESCAPES: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+};
+
+export function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (ch) => HTML_ESCAPES[ch]);
+}
+
+/** Returns value clamped to [min, max], or fallback when value is not a finite number. */
+export function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
+}
+
+/** Returns the CSS declarations for a style. Returns "" for the default style. */
+export function styleToCss(style: Style): string {
+  let fg = style.fg && resolveColor(style.fg);
+  let bg = style.bg && resolveColor(style.bg);
+  if (style.inverse) [fg, bg] = [bg ?? 'var(--bg)', fg ?? 'var(--fg)'];
+
+  const css: string[] = [];
+  if (style.hidden) css.push('color:transparent');
+  else if (fg) css.push(`color:${fg}`);
+  if (bg) css.push(`background-color:${bg}`);
+  if (style.bold) css.push('font-weight:bold');
+  if (style.dim) css.push('opacity:.6');
+  if (style.italic) css.push('font-style:italic');
+  const lines: string[] = [];
+  if (style.underline) lines.push('underline');
+  if (style.strike) lines.push('line-through');
+  if (lines.length) css.push(`text-decoration:${lines.join(' ')}${style.underline === 2 ? ' double' : ''}`);
+  // Blink is parsed but not rendered: moving text makes a log harder to read.
+  return css.join(';');
+}
+
+export interface Rendered {
+  /** One div for each line. */
+  html: string;
+  /** Class rules for the styles that the lines use. */
+  css: string;
+  lineCount: number;
+}
+
+export function renderLines(lines: Line[]): Rendered {
+  const classes = new Map<string, string>();
+  const html: string[] = [];
+
+  for (const line of lines) {
+    html.push('<div class="l">');
+    let runCss = '';
+    let runText = '';
+    const endRun = (): void => {
+      if (!runText) return;
+      const text = escapeHtml(runText);
+      if (!runCss) {
+        html.push(text);
+      } else {
+        let name = classes.get(runCss);
+        if (!name) classes.set(runCss, (name = `s${classes.size}`));
+        html.push(`<span class="${name}">${text}</span>`);
+      }
+      runText = '';
+    };
+    for (const segment of line) {
+      const css = styleToCss(segment.style);
+      // Adjacent segments that look the same share one span.
+      if (css !== runCss) {
+        endRun();
+        runCss = css;
+      }
+      runText += segment.text;
+    }
+    endRun();
+    html.push('</div>');
+  }
+
+  let css = '';
+  for (const [declarations, name] of classes) css += `.${name}{${declarations}}`;
+  return { html: html.join(''), css, lineCount: lines.length };
+}
+
+const BASE_CSS = [
+  'body{margin:0;padding:0;--bg:var(--vscode-editor-background,#1e1e1e);--fg:var(--vscode-editor-foreground,#d4d4d4);background:var(--bg);color:var(--fg)}',
+  'main{padding:.5em 0;font-family:var(--vscode-editor-font-family,ui-monospace,Menlo,Consolas,monospace);line-height:var(--lh);counter-reset:n}',
+  // max-content keeps every line as wide as the longest one, so the sticky line numbers hold while scrolling sideways.
+  '.nowrap{min-width:max-content}',
+  '.l{min-height:calc(var(--lh)*1em);padding:0 1ch;white-space:pre-wrap;overflow-wrap:anywhere}',
+  '.nowrap .l{white-space:pre}',
+  '.nums .l{padding-left:calc(var(--g) + 2ch)}',
+  '.nums .l::before{counter-increment:n;content:counter(n);display:inline-block;position:sticky;left:0;width:var(--g);margin-left:calc(-1*var(--g) - 2ch);padding:0 1ch;text-align:right;color:var(--vscode-editorLineNumber-foreground,#858585);background:var(--bg);user-select:none;-webkit-user-select:none}',
+  '.notice{position:sticky;left:0;box-sizing:border-box;max-width:100vw;margin:0;padding:.5em 1ch;font-family:var(--vscode-font-family,sans-serif);font-size:var(--vscode-font-size,13px);color:var(--vscode-descriptionForeground,#999);border-bottom:1px solid var(--vscode-panel-border,#444)}',
+  '.msg{padding:3em 2em;text-align:center;font-family:var(--vscode-font-family,sans-serif);font-size:var(--vscode-font-size,13px);color:var(--vscode-descriptionForeground,#999)}',
+  '.msg h1{margin:0 0 .5em;font-size:1.3em;font-weight:normal;color:var(--fg)}',
+].join('');
+
+// A fixed theme redefines the theme variables on the body, so every rule above reads the fixed
+// colors and not the colors of the editor theme.
+function fixedTheme(background: string, foreground: string, muted: string, border: string, ansi: string[]): string {
+  const colors = ansi.map((color, index) => `${ansiVariable(index)}:${color}`).join(';');
+  return (
+    `body{--vscode-editor-background:${background};--vscode-editor-foreground:${foreground};` +
+    `--vscode-editorLineNumber-foreground:${muted};--vscode-descriptionForeground:${muted};` +
+    `--vscode-panel-border:${border};${colors}}`
+  );
+}
+
+const THEME_CSS: Record<string, string> = {
+  dark: fixedTheme('#1e1e1e', '#d4d4d4', '#858585', '#444444', ANSI_16_DARK),
+  light: fixedTheme('#ffffff', '#3b3b3b', '#6e7681', '#d4d4d4', ANSI_16_LIGHT),
+};
+
+function page(nonce: string, css: string, body: string, bodyClass = ''): string {
+  if (!/^[A-Za-z0-9+/=]+$/.test(nonce)) throw new Error('Invalid CSP nonce');
+  return (
+    '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">' +
+    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}'">` +
+    `<title>TintLog</title><style nonce="${nonce}">${BASE_CSS}${css}</style></head>` +
+    `<body class="${bodyClass}">${body}</body></html>`
+  );
+}
+
+export interface PageOptions {
+  nonce: string;
+  /** Pixels. Untrusted: read from settings. Below 6 means "use the editor font size". */
+  fontSize?: unknown;
+  /** Multiple of the font size. Untrusted: read from settings. */
+  lineHeight?: unknown;
+  lineNumbers?: boolean;
+  wordWrap?: boolean;
+  /** "dark" or "light" fixes the colors. Any other value follows the editor theme. Untrusted: read from settings. */
+  theme?: unknown;
+  /** Plain text shown above the content, for example a truncation message. */
+  notice?: string;
+}
+
+export function renderPage(content: Rendered, options: PageOptions): string {
+  const fontSize = clampNumber(options.fontSize, 0, 64, 0);
+  const lineHeight = clampNumber(options.lineHeight, 1, 3, 1.5);
+  const size = fontSize >= 6 ? `${fontSize}px` : 'var(--vscode-editor-font-size,13px)';
+  const gutter = String(content.lineCount).length;
+  // The lookup accepts only the two known names, so a setting value never reaches the style sheet.
+  const theme = options.theme === 'dark' || options.theme === 'light' ? THEME_CSS[options.theme] : '';
+  const css = `${theme}main{font-size:${size};--lh:${lineHeight};--g:${gutter}ch}${content.css}`;
+
+  const classes = [options.lineNumbers ? 'nums' : '', options.wordWrap ? '' : 'nowrap'].filter(Boolean).join(' ');
+  const notice = options.notice ? `<p class="notice">${escapeHtml(options.notice)}</p>` : '';
+  return page(options.nonce, css, `${notice}<main>${content.html}</main>`, classes);
+}
+
+/** A page with a short message, for the empty state and for errors. */
+export function renderMessage(title: string, detail: string, nonce: string): string {
+  return page(nonce, '', `<div class="msg"><h1>${escapeHtml(title)}</h1><p>${escapeHtml(detail)}</p></div>`);
+}
