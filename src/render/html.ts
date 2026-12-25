@@ -5,8 +5,9 @@
  * - All text from the source file goes through escapeHtml.
  * - The page has no script and no inline style attribute. Each unique style
  *   becomes one class in a single style element that carries the CSP nonce.
- * - Style values come only from fixed strings and clamped numbers.
+ * - Style values come only from fixed strings, clamped numbers and font names that pass an allow-list.
  */
+import { StringDecoder } from 'string_decoder';
 import { ANSI_16_DARK, ANSI_16_LIGHT, ansiVariable, resolveColor } from '../core/colors';
 import type { Line, Style } from '../core/parser';
 
@@ -25,6 +26,28 @@ export function escapeHtml(text: string): string {
 /** Returns value clamped to [min, max], or fallback when value is not a finite number. */
 export function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
+}
+
+/** Returns the start of text that fits in maxBytes of UTF-8. Never cuts a character in half. */
+export function truncateUtf8(text: string, maxBytes: number): string {
+  // A character takes at least one byte, so the first slice keeps the buffer small.
+  const bytes = Buffer.from(text.slice(0, maxBytes)).subarray(0, maxBytes);
+  // The decoder holds back an incomplete character at the end.
+  return new StringDecoder('utf8').write(bytes);
+}
+
+const GENERIC_FONT = /^(ui-monospace|monospace|ui-sans-serif|sans-serif|ui-serif|serif|system-ui)$/i;
+
+/** Returns a safe CSS font list. Returns "" when no name in value is valid. Untrusted: read from settings. */
+export function fontFamilyCss(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  return value
+    .split(',')
+    .map((name) => name.trim().replace(/^(["'])(.*)\1$/, '$2').trim())
+    .filter((name) => /^[\p{L}\p{M}\p{N} ._-]+$/u.test(name))
+    // A generic name works only without quotes. Every other name gets quotes.
+    .map((name) => (GENERIC_FONT.test(name) ? name : `"${name}"`))
+    .join(',');
 }
 
 /** Returns the CSS declarations for a style. Returns "" for the default style. */
@@ -96,7 +119,7 @@ export function renderLines(lines: Line[]): Rendered {
 
 const BASE_CSS = [
   'body{margin:0;padding:0;--bg:var(--vscode-editor-background,#1e1e1e);--fg:var(--vscode-editor-foreground,#d4d4d4);background:var(--bg);color:var(--fg)}',
-  'main{padding:.5em 0;font-family:var(--vscode-editor-font-family,ui-monospace,Menlo,Consolas,monospace);line-height:var(--lh);counter-reset:n}',
+  'main{padding:.5em 0;line-height:var(--lh);counter-reset:n}',
   // max-content keeps every line as wide as the longest one, so the sticky line numbers hold while scrolling sideways.
   '.nowrap{min-width:max-content}',
   '.l{min-height:calc(var(--lh)*1em);padding:0 1ch;white-space:pre-wrap;overflow-wrap:anywhere}',
@@ -136,6 +159,8 @@ function page(nonce: string, css: string, body: string, bodyClass = ''): string 
 
 export interface PageOptions {
   nonce: string;
+  /** Font names, separated by commas. Untrusted: read from settings. No valid name means "use the editor font". */
+  fontFamily?: unknown;
   /** Pixels. Untrusted: read from settings. Below 6 means "use the editor font size". */
   fontSize?: unknown;
   /** Multiple of the font size. Untrusted: read from settings. */
@@ -149,13 +174,14 @@ export interface PageOptions {
 }
 
 export function renderPage(content: Rendered, options: PageOptions): string {
-  const fontSize = clampNumber(options.fontSize, 0, 64, 0);
+  const fontSize = clampNumber(options.fontSize, 0, 64, 13);
+  const family = fontFamilyCss(options.fontFamily) || 'var(--vscode-editor-font-family,monospace)';
   const lineHeight = clampNumber(options.lineHeight, 1, 3, 1.5);
   const size = fontSize >= 6 ? `${fontSize}px` : 'var(--vscode-editor-font-size,13px)';
   const gutter = String(content.lineCount).length;
   // The lookup accepts only the two known names, so a setting value never reaches the style sheet.
   const theme = options.theme === 'dark' || options.theme === 'light' ? THEME_CSS[options.theme] : '';
-  const css = `${theme}main{font-size:${size};--lh:${lineHeight};--g:${gutter}ch}${content.css}`;
+  const css = `${theme}main{font-family:${family};font-size:${size};--lh:${lineHeight};--g:${gutter}ch}${content.css}`;
 
   const classes = [options.lineNumbers ? 'nums' : '', options.wordWrap ? '' : 'nowrap'].filter(Boolean).join(' ');
   const notice = options.notice ? `<p class="notice">${escapeHtml(options.notice)}</p>` : '';

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import * as path from 'node:path';
 import { test } from 'node:test';
 import { DEFAULT_STYLE, parseAnsi } from '../core/parser';
-import { escapeHtml, renderLines, renderMessage, renderPage, styleToCss } from '../render/html';
+import { escapeHtml, fontFamilyCss, renderLines, renderMessage, renderPage, styleToCss, truncateUtf8 } from '../render/html';
 
 const ESC = '\u001b';
 const NONCE = 'dGVzdG5vbmNl';
@@ -81,14 +83,58 @@ test('the page has a strict CSP, no script and no inline style attribute', () =>
 
 test('clamps settings and rejects values that are not numbers', () => {
   const content = render('x');
-  const main = (options: object): string => /main\{font-size:[^}]*\}/.exec(renderPage(content, { nonce: NONCE, ...options }))![0];
-  assert.equal(main({}), 'main{font-size:var(--vscode-editor-font-size,13px);--lh:1.5;--g:1ch}');
-  assert.equal(main({ fontSize: 14, lineHeight: 2 }), 'main{font-size:14px;--lh:2;--g:1ch}');
-  assert.equal(main({ fontSize: 9999, lineHeight: 0 }), 'main{font-size:64px;--lh:1;--g:1ch}');
+  const family = 'font-family:var(--vscode-editor-font-family,monospace)';
+  const main = (options: object): string => /main\{font-family:[^}]*\}/.exec(renderPage(content, { nonce: NONCE, ...options }))![0];
+  assert.equal(main({}), `main{${family};font-size:13px;--lh:1.5;--g:1ch}`);
+  assert.equal(main({ fontSize: 0 }), `main{${family};font-size:var(--vscode-editor-font-size,13px);--lh:1.5;--g:1ch}`);
+  assert.equal(main({ fontSize: 14, lineHeight: 2 }), `main{${family};font-size:14px;--lh:2;--g:1ch}`);
+  assert.equal(main({ fontSize: 9999, lineHeight: 0 }), `main{${family};font-size:64px;--lh:1;--g:1ch}`);
   assert.equal(
     main({ fontSize: '12px}body{display:none', lineHeight: NaN }),
-    'main{font-size:var(--vscode-editor-font-size,13px);--lh:1.5;--g:1ch}',
+    `main{${family};font-size:13px;--lh:1.5;--g:1ch}`,
   );
+  assert.equal(main({ fontFamily: 'Menlo, monospace' }), 'main{font-family:"Menlo",monospace;font-size:13px;--lh:1.5;--g:1ch}');
+});
+
+test('accepts plain font names only', () => {
+  assert.equal(fontFamilyCss(`Fira Code, 'SF Mono', "Noto Sans Thai", ฟอนต์ไทย, MONOSPACE`), '"Fira Code","SF Mono","Noto Sans Thai","ฟอนต์ไทย",MONOSPACE');
+  for (const bad of [
+    'x}body{display:none',
+    '</style><script>alert(1)</script>',
+    'x;color:red',
+    'url(https://example.com/f)',
+    'x\\',
+    'a"b',
+    "'a",
+    'a\nb',
+    'var(--x)',
+    '',
+    ' , ',
+    7,
+    null,
+    undefined,
+  ]) {
+    assert.equal(fontFamilyCss(bad), '', String(bad));
+  }
+  // A bad name does not remove the good ones.
+  assert.equal(fontFamilyCss('a}b, Menlo'), '"Menlo"');
+});
+
+test('every name in the default font list passes the check', () => {
+  const manifest = JSON.parse(readFileSync(path.resolve(__dirname, '../../package.json'), 'utf8'));
+  const value = manifest.contributes.configuration.properties['tintlog.fontFamily'].default;
+  assert.equal(fontFamilyCss(value), 'ui-monospace,"SFMono-Regular","Consolas","Liberation Mono",monospace');
+});
+
+test('cuts text by its size in bytes and keeps characters whole', () => {
+  assert.equal(truncateUtf8('abcdef', 4), 'abcd');
+  assert.equal(truncateUtf8('abc', 10), 'abc');
+  // A Thai character takes 3 bytes and an emoji takes 4.
+  assert.equal(truncateUtf8('กขค', 8), 'กข');
+  assert.equal(truncateUtf8('a🎉b', 4), 'a');
+  assert.equal(truncateUtf8('a🎉b', 5), 'a🎉');
+  // The limit falls between the two halves of a surrogate pair.
+  assert.equal(truncateUtf8('a🎉b', 2), 'a');
 });
 
 test('sets the classes for line numbers and word wrap', () => {

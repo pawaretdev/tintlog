@@ -28,6 +28,10 @@ The preview renders again 200 ms after a change of its source. Changes that arri
 
 **TintLog: Refresh Preview** and the refresh button in the title bar of the preview render the preview immediately. To stop the automatic updates, set `tintlog.autoRefresh` to `false`.
 
+### Automatic preview
+
+Set `tintlog.autoPreview` to `true` to open the preview to the side by itself. TintLog checks a file or an unsaved document when its editor gets the focus, and opens the preview if the text contains an ANSI color or text style. The focus stays in the editor. If you close that preview, it does not open by itself again until you close the document and open it again.
+
 ### Search
 
 Click the preview and press `Ctrl+F` (`Cmd+F` on macOS). The find widget of the editor highlights the matches and moves to the next or the previous match. The ANSI colors stay as they are.
@@ -57,13 +61,17 @@ You can also select text in the preview. The selection holds plain text, without
 | --- | --- | --- |
 | `tintlog.theme` | `auto` | Colors of the preview: `auto`, `dark` or `light`. |
 | `tintlog.autoRefresh` | `true` | Update the preview when the source changes. |
-| `tintlog.fontSize` | `0` | Font size in pixels. `0` uses the editor font size. |
+| `tintlog.autoPreview` | `false` | Open the preview by itself for a document that contains ANSI colors or text styles. |
+| `tintlog.fontFamily` | `ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace` | Fonts of the preview, separated by commas. An empty value uses the editor font. |
+| `tintlog.fontSize` | `13` | Font size in pixels. `0` uses the editor font size. |
 | `tintlog.lineHeight` | `1.5` | Line height, as a multiple of the font size. |
 | `tintlog.lineNumbers` | `true` | Show the line numbers of the source file. |
 | `tintlog.wordWrap` | `false` | Wrap long lines. When off, the preview scrolls horizontally. |
-| `tintlog.maxLines` | `10000` | Maximum number of lines to render. |
+| `tintlog.maxDocumentSize` | `1` | Maximum size of the text to render, in MB, from `0.01` to `5`. |
 
-The preview uses the editor font. With `tintlog.theme` set to `auto`, the background, the text color and the 16 standard colors come from the active theme of the editor, so they change when you switch between a dark and a light theme. The values `dark` and `light` give the preview a fixed set of colors that does not depend on the editor theme.
+A font name can contain letters, digits, spaces, dots, hyphens and underscores. TintLog ignores any other name. To use the font and the size of the editor, set `tintlog.fontFamily` to an empty value and `tintlog.fontSize` to `0`.
+
+With `tintlog.theme` set to `auto`, the background, the text color and the 16 standard colors come from the active theme of the editor, so they change when you switch between a dark and a light theme. The values `dark` and `light` give the preview a fixed set of colors that does not depend on the editor theme.
 
 ## Supported sequences
 
@@ -85,7 +93,7 @@ Only a real ESC character (U+001B) starts a sequence. The literal text `\x1b[31m
 
 ## Limits
 
-- The preview renders the first `tintlog.maxLines` lines and at most 5,000,000 characters. A message at the top of the preview tells you when the content is truncated.
+- The preview renders the first `tintlog.maxDocumentSize` MB of a document and at most 100,000 lines. One MB is 1,048,576 bytes of UTF-8 text. A message at the top of the preview tells you when the content is truncated and which limit applies.
 - Cursor movement, screen clearing and carriage returns are not emulated. Output that redraws itself, such as a progress bar, shows every frame one after the other.
 - The find widget does not show the number of matches and has no case-sensitive option.
 - An update moves the horizontal scroll position back to the left. The vertical position stays.
@@ -94,7 +102,7 @@ Only a real ESC character (U+001B) starts a sequence. The literal text `\x1b[31m
 - Copy Plain Text removes carriage returns, so a file with CRLF line endings gives text with LF line endings.
 - After an unsaved document closes, its preview keeps the last content and does not update again.
 - Changes on disk are detected for local files. A document of another kind, such as a remote file, updates while it is open in an editor tab, or when you run Refresh Preview.
-- HTML export, a toolbar inside the preview and automatic preview on file open are not part of this version.
+- HTML export and a toolbar inside the preview are not part of this version.
 
 ## Security
 
@@ -102,7 +110,7 @@ Only a real ESC character (U+001B) starts a sequence. The literal text `\x1b[31m
 - The webview runs with scripts disabled and with no access to local resources. Search uses the find widget of the editor, so it needs no script in the page.
 - The page has a Content Security Policy of `default-src 'none'` and one style sheet that is allowed by a nonce.
 - All text from the file is HTML-escaped. Log content is never interpreted as HTML.
-- Every generated CSS value comes from fixed strings and clamped numbers.
+- Every generated CSS value comes from fixed strings, clamped numbers and font names that pass an allow-list of characters.
 - The extension sends nothing over the network and collects no telemetry.
 
 ## Development
@@ -112,7 +120,7 @@ Only a real ESC character (U+001B) starts a sequence. The literal text `\x1b[31m
 
 `npm test` compiles the TypeScript sources and runs the unit tests with the Node.js test runner. To try the extension, open this folder in VS Code and press F5. A new window opens the `examples` folder, which contains `demo.log`.
 
-There is also a test that runs inside a real extension host. It opens previews for a file and for an unsaved document, edits the unsaved document, changes a file on disk, changes a setting, runs the copy commands and checks the rendered pages. It needs the path of the editor binary and a POSIX shell:
+There is also a test that runs inside a real extension host. It checks the automatic preview, opens previews for a file and for an unsaved document, edits the unsaved document, changes a file on disk, changes a setting, runs the copy commands and checks the rendered pages. It needs the path of the editor binary and a POSIX shell:
 
     VSCODE_BIN="/path/to/editor/binary" npm run test:host
 

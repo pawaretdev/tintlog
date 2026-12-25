@@ -24,7 +24,9 @@
     "escape sequences"
   ],
   "main": "./out/extension.js",
-  "activationEvents": [],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "contributes": {
     "commands": [
       {
@@ -102,9 +104,19 @@
           "default": true,
           "description": "Update the preview when the source changes. Turn this off to keep the search highlight and a text selection in place while a file changes. The Refresh Preview command still works."
         },
+        "tintlog.autoPreview": {
+          "type": "boolean",
+          "default": false,
+          "description": "Open the preview to the side when you open a file or an unsaved document that contains ANSI colors or text styles. The focus stays in the editor. A preview that you close does not open again until you close and open the document."
+        },
+        "tintlog.fontFamily": {
+          "type": "string",
+          "default": "ui-monospace, SFMono-Regular, Consolas, \"Liberation Mono\", monospace",
+          "description": "Fonts of the preview, separated by commas. The first installed font is used. Leave this empty to use the editor font. A name can contain letters, digits, spaces, dots, hyphens and underscores. Other names are ignored."
+        },
         "tintlog.fontSize": {
           "type": "number",
-          "default": 0,
+          "default": 13,
           "minimum": 0,
           "maximum": 64,
           "description": "Font size of the preview in pixels. 0 uses the editor font size. Values from 1 to 5 also use the editor font size."
@@ -126,12 +138,12 @@
           "default": false,
           "description": "Wrap long lines. When off, the preview scrolls horizontally."
         },
-        "tintlog.maxLines": {
-          "type": "integer",
-          "default": 10000,
-          "minimum": 100,
-          "maximum": 100000,
-          "description": "Maximum number of lines to render. Higher values use more memory."
+        "tintlog.maxDocumentSize": {
+          "type": "number",
+          "default": 1,
+          "minimum": 0.01,
+          "maximum": 5,
+          "description": "Maximum size of the text to render, in MB. The preview shows the start of a larger document and a warning. Higher values use more memory."
         }
       }
     }

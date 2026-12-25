@@ -11,10 +11,16 @@
 - Search in the preview with the find widget of the editor (`Ctrl+F`, or `Cmd+F` on macOS)
 - `TintLog: Copy Plain Text` and `TintLog: Copy ANSI Source` commands
 - `tintlog.theme` setting with the values `auto`, `dark` and `light`
+- `tintlog.autoPreview` setting to open the preview by itself for a document that contains ANSI colors or text styles. It is off by default
+- `tintlog.fontFamily` setting for the fonts of the preview
 
 ### Changed
 - A preview that is hidden renders again only when it becomes visible
 - After an unsaved document closes, its preview keeps the last content
+- `tintlog.maxDocumentSize` replaces `tintlog.maxLines`. The limit is now a size in MB, `1` by default. The preview also stops at 100,000 lines
+- `tintlog.fontSize` is `13` by default. Set it to `0` to use the editor font size, which was the default before
+- The preview uses its own list of monospace fonts by default. Set `tintlog.fontFamily` to an empty value to use the editor font
+- The extension starts after the editor has started, because the automatic preview needs it
 
 ## 0.1.0
 

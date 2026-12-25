@@ -60,6 +60,61 @@ export async function run(): Promise<void> {
   const document = await vscode.workspace.openTextDocument(file);
   await vscode.window.showTextDocument(document, vscode.ViewColumn.One);
 
+  // Automatic preview. This check comes before every command: a command also starts the extension,
+  // so a later check would pass without the startup activation.
+  const autoFolder = await fs.mkdtemp(path.join(os.tmpdir(), 'tintlog-auto-'));
+  try {
+    const write = async (name: string, text: string): Promise<vscode.Uri> => {
+      const uri = vscode.Uri.file(path.join(autoFolder, name));
+      await fs.writeFile(uri.fsPath, text);
+      return uri;
+    };
+    const show = async (uri: vscode.Uri): Promise<vscode.TextEditor> =>
+      // Without preview: false, the next file would replace the tab and so close it.
+      vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri), { viewColumn: vscode.ViewColumn.One, preview: false });
+    const colored = await write('colored.log', `${ESC}[31mred${ESC}[0m\n`);
+    const plain = await write('plain.log', 'plain \\x1b[31mtext\n');
+
+    // Off is the default.
+    await show(colored);
+    await holds('no preview with automatic preview off', () => previewLabels().length === 0);
+
+    await config.update('autoPreview', true, vscode.ConfigurationTarget.Global);
+    await expectPreviews('Preview colored.log');
+    await waitFor('the automatic preview', shows(colored, '<span class="s0">red</span>'));
+    // The focus stays in the editor.
+    await holds('the focus in the editor', () => vscode.window.tabGroups.activeTabGroup.viewColumn === vscode.ViewColumn.One);
+
+    // A file with no ANSI sequence gets no preview.
+    await show(plain);
+    await holds('no preview for plain text', () => !previewLabels().includes('Preview plain.log'));
+
+    // A preview that the user closed stays closed when the document gets the focus again.
+    const tab = vscode.window.tabGroups.all.flatMap((group) => group.tabs).find((each) => each.label === 'Preview colored.log');
+    assert.ok(tab && (await vscode.window.tabGroups.close(tab)));
+    await expectPreviews();
+    await show(colored);
+    await holds('the closed preview', () => previewLabels().length === 0);
+
+    // It opens again after the tab of the file closed and the file is opened again.
+    await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+    const hasTab = (): boolean =>
+      vscode.window.tabGroups.all.some((group) => group.tabs.some((each) => each.label === 'colored.log'));
+    await waitFor('the tab of colored.log to close', () => !hasTab());
+    await show(colored);
+    await expectPreviews('Preview colored.log');
+
+    // A change of the active editor opens a preview too, not only a change of the setting.
+    await show(await write('second.log', `${ESC}[1mbold${ESC}[0m\n`));
+    await expectPreviews('Preview colored.log', 'Preview second.log');
+  } finally {
+    await config.update('autoPreview', undefined, vscode.ConfigurationTarget.Global);
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    await fs.rm(autoFolder, { recursive: true, force: true });
+  }
+  await expectPreviews();
+  await vscode.window.showTextDocument(document, vscode.ViewColumn.One);
+
   // The commands open one panel for a document and reuse it.
   await vscode.commands.executeCommand('tintlog.openPreviewToSide');
   await expectPreviews('Preview demo.log');
@@ -77,15 +132,35 @@ export async function run(): Promise<void> {
   // An empty document shows the empty state.
   assert.ok(render(await untitled(''), NONCE).includes('Nothing to preview'));
 
-  // A document over the line limit is cut, and the page says so.
-  await config.update('maxLines', 100, vscode.ConfigurationTarget.Global);
+  // A document over the size limit is cut, and the page says so. 0.01 MB is 10,485 bytes.
+  // Each line is 34 characters and 100 bytes with its newline, so a count of characters would not cut it.
+  const thai = await untitled(Array.from({ length: 150 }, () => 'ก'.repeat(33)).join('\n'));
+  assert.ok(!render(thai, NONCE).includes('Preview truncated'));
+  await config.update('maxDocumentSize', 0.01, vscode.ConfigurationTarget.Global);
   try {
-    const long = render(await untitled(Array.from({ length: 150 }, (_, i) => `line ${i + 1}`).join('\n')), NONCE);
-    assert.equal(long.match(/<div class="l">/g)?.length, 100);
-    assert.ok(long.includes('line 100</div></main>'));
-    assert.ok(long.includes('Preview truncated: showing the first 100 of 150 lines. Raise the tintlog.maxLines setting to show more.'));
+    const long = render(thai, NONCE);
+    assert.equal(long.match(/<div class="l">/g)?.length, 105);
+    assert.ok(
+      long.includes(
+        'Preview truncated: showing the first 105 of 150 lines. The limit is 0.01 MB. Change it with the tintlog.maxDocumentSize setting.',
+      ),
+    );
   } finally {
-    await config.update('maxLines', undefined, vscode.ConfigurationTarget.Global);
+    await config.update('maxDocumentSize', undefined, vscode.ConfigurationTarget.Global);
+  }
+
+  // The number of lines has a fixed limit too, because a small file can hold very many short lines.
+  const manyLines = render(await untitled('\n'.repeat(100_000)), NONCE);
+  assert.equal(manyLines.match(/<div class="l">/g)?.length, 100_000);
+  assert.ok(manyLines.includes('showing the first 100,000 of 100,001 lines. The preview shows at most 100,000 lines.'));
+
+  // The font settings reach the page.
+  assert.ok(html.includes('font-family:ui-monospace,"SFMono-Regular","Consolas","Liberation Mono",monospace;font-size:13px;'));
+  await config.update('fontFamily', '', vscode.ConfigurationTarget.Global);
+  try {
+    assert.ok(render(document, NONCE).includes('main{font-family:var(--vscode-editor-font-family,monospace);'));
+  } finally {
+    await config.update('fontFamily', undefined, vscode.ConfigurationTarget.Global);
   }
 
   // A second document gets its own preview. An unsaved document works too.

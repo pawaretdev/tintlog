@@ -2,11 +2,13 @@ import { randomBytes } from 'crypto';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { parseAnsi, toPlainText } from './core/parser';
-import { clampNumber, renderLines, renderMessage, renderPage } from './render/html';
+import { clampNumber, renderLines, renderMessage, renderPage, truncateUtf8 } from './render/html';
 
-// shortcut: the preview renders only the first maxLines lines and MAX_CHARS characters, so a huge
+const MB = 1024 * 1024;
+
+// shortcut: the preview renders only the first maxDocumentSize MB and MAX_LINES lines, so a huge
 // file cannot exhaust memory; upgrade to virtualized rendering when large-file support is needed.
-const MAX_CHARS = 5_000_000;
+const MAX_LINES = 100_000;
 
 // The preview renders this long after a change. Changes that arrive during the wait share that one render.
 const REFRESH_DELAY_MS = 200;
@@ -23,6 +25,9 @@ interface Preview {
 
 // One preview panel for each source document. A preview keeps the URI of its source, never the text.
 const previews = new Map<string, Preview>();
+
+// Documents whose preview opened by itself. A preview that the user closes stays closed until the tab of the document closes.
+const autoOpened = new Set<string>();
 
 export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
@@ -44,9 +49,17 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (event.affectsConfiguration('tintlog')) previews.forEach((preview) => void refresh(preview));
+      if (event.affectsConfiguration('tintlog.autoPreview')) autoPreview(vscode.window.activeTextEditor);
+    }),
+    vscode.window.onDidChangeActiveTextEditor(autoPreview),
+    // The preview reads the document too, so the editor can keep a document open after its tab closes.
+    vscode.window.tabGroups.onDidChangeTabs(({ closed }) => {
+      for (const { input } of closed) if (input instanceof vscode.TabInputText) autoOpened.delete(input.uri.toString());
     }),
     { dispose: () => previews.forEach((preview) => preview.panel.dispose()) },
   );
+  // The editor can show a document before the extension starts.
+  autoPreview(vscode.window.activeTextEditor);
 }
 
 export function deactivate(): void {}
@@ -60,7 +73,19 @@ function activePreview(): Preview | undefined {
   return uri && previews.get(uri.toString());
 }
 
-async function open(arg: unknown, column: vscode.ViewColumn): Promise<void> {
+/** Opens a preview for a document that contains an SGR sequence, when the user turned this on. */
+function autoPreview(editor: vscode.TextEditor | undefined): void {
+  if (!editor || vscode.workspace.getConfiguration('tintlog').get('autoPreview') !== true) return;
+  const { document } = editor;
+  const key = document.uri.toString();
+  // Other schemes are views such as the output panel and the old side of a diff.
+  if (!['file', 'untitled'].includes(document.uri.scheme) || previews.has(key) || autoOpened.has(key)) return;
+  if (!/\u001b\[[\d;:]*m/.test(document.getText())) return;
+  autoOpened.add(key);
+  void open(document.uri, vscode.ViewColumn.Beside, true);
+}
+
+async function open(arg: unknown, column: vscode.ViewColumn, preserveFocus = false): Promise<void> {
   const uri = arg instanceof vscode.Uri ? arg : (vscode.window.activeTextEditor?.document.uri ?? activePreview()?.uri);
   if (!uri) {
     void vscode.window.showInformationMessage('TintLog: open a text file first.');
@@ -76,7 +101,7 @@ async function open(arg: unknown, column: vscode.ViewColumn): Promise<void> {
 
   // The page is static HTML and CSS, so scripts and local resources stay off.
   // The find widget is part of the editor and needs no script in the page.
-  const panel = vscode.window.createWebviewPanel('tintlog.preview', `Preview ${path.basename(uri.path)}`, column, {
+  const panel = vscode.window.createWebviewPanel('tintlog.preview', `Preview ${path.basename(uri.path)}`, { viewColumn: column, preserveFocus }, {
     enableScripts: false,
     enableFindWidget: true,
     localResourceRoots: [],
@@ -187,14 +212,14 @@ export function previewHtml(uri: vscode.Uri): string | undefined {
 /** Exported for the extension host test. */
 export function render(document: vscode.TextDocument, nonce: string): string {
   const config = vscode.workspace.getConfiguration('tintlog');
-  const maxLines = Math.floor(clampNumber(config.get('maxLines'), 100, 100_000, 10_000));
+  const limit = clampNumber(config.get('maxDocumentSize'), 0.01, 5, 1);
 
-  const overLines = document.lineCount > maxLines;
+  const overLines = document.lineCount > MAX_LINES;
   let text = overLines
-    ? document.getText(new vscode.Range(0, 0, maxLines - 1, Number.MAX_SAFE_INTEGER))
+    ? document.getText(new vscode.Range(0, 0, MAX_LINES - 1, Number.MAX_SAFE_INTEGER))
     : document.getText();
-  const overChars = text.length > MAX_CHARS;
-  if (overChars) text = text.slice(0, MAX_CHARS);
+  const overSize = Buffer.byteLength(text) > limit * MB;
+  if (overSize) text = truncateUtf8(text, Math.floor(limit * MB));
 
   if (text.length === 0) {
     return renderMessage('Nothing to preview', 'This file is empty.', nonce);
@@ -202,14 +227,17 @@ export function render(document: vscode.TextDocument, nonce: string): string {
 
   const content = renderLines(parseAnsi(text));
   let notice: string | undefined;
-  if (overLines || overChars) {
+  if (overLines || overSize) {
     const shown = content.lineCount.toLocaleString('en-US');
     const total = document.lineCount.toLocaleString('en-US');
     notice = `Preview truncated: showing the first ${shown} of ${total} lines.`;
-    if (overLines && !overChars) notice += ' Raise the tintlog.maxLines setting to show more.';
+    notice += overSize
+      ? ` The limit is ${limit} MB. Change it with the tintlog.maxDocumentSize setting.`
+      : ` The preview shows at most ${MAX_LINES.toLocaleString('en-US')} lines.`;
   }
   return renderPage(content, {
     nonce,
+    fontFamily: config.get('fontFamily'),
     fontSize: config.get('fontSize'),
     lineHeight: config.get('lineHeight'),
     lineNumbers: config.get('lineNumbers') !== false,
