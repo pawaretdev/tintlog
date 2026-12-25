@@ -7,6 +7,7 @@ src/**
 out/test/**
 examples/**
 images/**
+!images/icon.png
 node_modules/**
 tsconfig.json
 .gitignore

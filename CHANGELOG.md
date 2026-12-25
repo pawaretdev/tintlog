@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.4.1
+
+### Added
+- Extension icon
+
 ## 0.4.0
 
 ### Added

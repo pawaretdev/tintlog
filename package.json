@@ -2,9 +2,10 @@
   "name": "tintlog",
   "displayName": "TintLog",
   "description": "Make raw terminal output readable. A read-only preview that renders ANSI colors and text styles in log files.",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "publisher": "pawaretdev",
   "license": "MIT",
+  "icon": "images/icon.png",
   "repository": {
     "type": "git",
     "url": "https://github.com/pawaretdev/tintlog.git"
