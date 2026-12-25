@@ -4,6 +4,8 @@ Make raw terminal output readable.
 
 TintLog is a VS Code extension that opens a read-only preview of a text file and renders its ANSI escape sequences as colors and text styles. It works in VS Code and in editors that support the VS Code Extension API, such as Cursor.
 
+![A log file in the editor with raw escape sequences on the left, and its TintLog preview with colors on the right](images/preview.png)
+
 A log file that looks like this in the editor:
 
     ␛[0;35mhttp␛[0m POST /api/users 200
@@ -45,6 +47,12 @@ Both commands are in the Command Palette and in the `...` menu in the title bar 
 
 You can also select text in the preview. The selection holds plain text, without line numbers.
 
+### Export HTML
+
+**TintLog: Export HTML** opens the rendered log as a new HTML document that is not saved yet. Save it to keep it. The page opens in a browser without TintLog, needs no other file and contains no script.
+
+The page uses the `dark` or `light` colors of `tintlog.theme`. If the setting is `auto`, the page is light when the editor theme is light, and dark in all other cases. The page holds the same part of the document as the preview, and the same message if the content is truncated.
+
 ## Commands
 
 | Command | ID |
@@ -54,6 +62,7 @@ You can also select text in the preview. The selection holds plain text, without
 | TintLog: Refresh Preview | `tintlog.refreshPreview` |
 | TintLog: Copy Plain Text | `tintlog.copyPlainText` |
 | TintLog: Copy ANSI Source | `tintlog.copyAnsiSource` |
+| TintLog: Export HTML | `tintlog.exportHtml` |
 
 ## Settings
 
@@ -67,7 +76,7 @@ You can also select text in the preview. The selection holds plain text, without
 | `tintlog.lineHeight` | `1.5` | Line height, as a multiple of the font size. |
 | `tintlog.lineNumbers` | `true` | Show the line numbers of the source file. |
 | `tintlog.wordWrap` | `false` | Wrap long lines. When off, the preview scrolls horizontally. |
-| `tintlog.maxDocumentSize` | `1` | Maximum size of the text to render, in MB, from `0.01` to `5`. |
+| `tintlog.maxDocumentSize` | `5` | Maximum size of the text to render, in MB, from `0.01` to `20`. |
 
 A font name can contain letters, digits, spaces, dots, hyphens and underscores. TintLog ignores any other name. To use the font and the size of the editor, set `tintlog.fontFamily` to an empty value and `tintlog.fontSize` to `0`.
 
@@ -93,7 +102,8 @@ Only a real ESC character (U+001B) starts a sequence. The literal text `\x1b[31m
 
 ## Limits
 
-- The preview renders the first `tintlog.maxDocumentSize` MB of a document and at most 100,000 lines. One MB is 1,048,576 bytes of UTF-8 text. A message at the top of the preview tells you when the content is truncated and which limit applies.
+- The preview renders the first `tintlog.maxDocumentSize` MB of a document and at most 500,000 lines. One MB is 1,048,576 bytes of UTF-8 text. A message at the top of the preview tells you when the content is truncated and which limit applies.
+- With `tintlog.wordWrap` off, the editor lays out only the part of a long document that is on the screen. With word wrap on, it lays out the whole document, so a long document takes longer. In single runs on 2026-12-25, on macOS with VS Code 1.138.0, a log of 50,000 lines (4.4 MB) showed after 0.6 seconds, and a log of the same length after 1.4 seconds with word wrap on. A log of 200,000 lines (17.5 MB) showed after 1.3 seconds with `tintlog.maxDocumentSize` set to `20`. While that log was growing, the preview updated every 1.2 to 1.5 seconds.
 - Cursor movement, screen clearing and carriage returns are not emulated. Output that redraws itself, such as a progress bar, shows every frame one after the other.
 - The find widget does not show the number of matches and has no case-sensitive option.
 - An update moves the horizontal scroll position back to the left. The vertical position stays.
@@ -102,11 +112,11 @@ Only a real ESC character (U+001B) starts a sequence. The literal text `\x1b[31m
 - Copy Plain Text removes carriage returns, so a file with CRLF line endings gives text with LF line endings.
 - After an unsaved document closes, its preview keeps the last content and does not update again.
 - Changes on disk are detected for local files. A document of another kind, such as a remote file, updates while it is open in an editor tab, or when you run Refresh Preview.
-- HTML export and a toolbar inside the preview are not part of this version.
+- A toolbar inside the preview is not part of this version.
 
 ## Security
 
-- The extension only reads documents. It has no code path that edits or saves a file.
+- The extension never changes your documents and never writes a file. Export HTML opens a new document, and only you can save it.
 - The webview runs with scripts disabled and with no access to local resources. Search uses the find widget of the editor, so it needs no script in the page.
 - The page has a Content Security Policy of `default-src 'none'` and one style sheet that is allowed by a nonce.
 - All text from the file is HTML-escaped. Log content is never interpreted as HTML.
@@ -120,7 +130,7 @@ Only a real ESC character (U+001B) starts a sequence. The literal text `\x1b[31m
 
 `npm test` compiles the TypeScript sources and runs the unit tests with the Node.js test runner. To try the extension, open this folder in VS Code and press F5. A new window opens the `examples` folder, which contains `demo.log`.
 
-There is also a test that runs inside a real extension host. It checks the automatic preview, opens previews for a file and for an unsaved document, edits the unsaved document, changes a file on disk, changes a setting, runs the copy commands and checks the rendered pages. It needs the path of the editor binary and a POSIX shell:
+There is also a test that runs inside a real extension host. It checks the automatic preview, opens previews for a file and for an unsaved document, edits the unsaved document, changes a file on disk, changes a setting, runs the copy and export commands and checks the rendered pages. It needs the path of the editor binary and a POSIX shell:
 
     VSCODE_BIN="/path/to/editor/binary" npm run test:host
 

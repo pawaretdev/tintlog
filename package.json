@@ -2,7 +2,7 @@
   "name": "tintlog",
   "displayName": "TintLog",
   "description": "Make raw terminal output readable. A read-only preview that renders ANSI colors and text styles in log files.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "pawaretdev",
   "license": "MIT",
   "repository": {
@@ -55,6 +55,11 @@
         "command": "tintlog.copyAnsiSource",
         "title": "Copy ANSI Source",
         "category": "TintLog"
+      },
+      {
+        "command": "tintlog.exportHtml",
+        "title": "Export HTML",
+        "category": "TintLog"
       }
     ],
     "menus": {
@@ -78,6 +83,11 @@
           "command": "tintlog.copyAnsiSource",
           "when": "activeWebviewPanelId == 'tintlog.preview'",
           "group": "1_copy@2"
+        },
+        {
+          "command": "tintlog.exportHtml",
+          "when": "activeWebviewPanelId == 'tintlog.preview'",
+          "group": "2_export@1"
         }
       ]
     },
@@ -140,9 +150,9 @@
         },
         "tintlog.maxDocumentSize": {
           "type": "number",
-          "default": 1,
+          "default": 5,
           "minimum": 0.01,
-          "maximum": 5,
+          "maximum": 20,
           "description": "Maximum size of the text to render, in MB. The preview shows the start of a larger document and a warning. Higher values use more memory."
         }
       }

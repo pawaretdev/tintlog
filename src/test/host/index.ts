@@ -150,9 +150,9 @@ export async function run(): Promise<void> {
   }
 
   // The number of lines has a fixed limit too, because a small file can hold very many short lines.
-  const manyLines = render(await untitled('\n'.repeat(100_000)), NONCE);
-  assert.equal(manyLines.match(/<div class="l">/g)?.length, 100_000);
-  assert.ok(manyLines.includes('showing the first 100,000 of 100,001 lines. The preview shows at most 100,000 lines.'));
+  const manyLines = render(await untitled('\n'.repeat(500_000)), NONCE);
+  assert.equal(manyLines.match(/<div class="l">/g)?.length, 500_000);
+  assert.ok(manyLines.includes('showing the first 500,000 of 500,001 lines. The preview shows at most 500,000 lines.'));
 
   // The font settings reach the page.
   assert.ok(html.includes('font-family:ui-monospace,"SFMono-Regular","Consolas","Liberation Mono",monospace;font-size:13px;'));
@@ -162,6 +162,17 @@ export async function run(): Promise<void> {
   } finally {
     await config.update('fontFamily', undefined, vscode.ConfigurationTarget.Global);
   }
+
+  // Export HTML opens an unsaved document. It has fixed colors, because a browser has no editor theme.
+  await vscode.commands.executeCommand('tintlog.exportHtml');
+  const exported = vscode.window.activeTextEditor!.document;
+  assert.ok(exported.isUntitled);
+  assert.equal(exported.languageId, 'html');
+  assert.ok(exported.getText().includes('<title>demo.log</title>'));
+  assert.ok(exported.getText().includes('body{--vscode-editor-background:#'));
+  assert.ok(exported.getText().includes('<span class="s0">http</span> POST /v1/direct-topup 200'));
+  await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+  await waitFor('the exported document to close', () => !vscode.workspace.textDocuments.includes(exported));
 
   // A second document gets its own preview. An unsaved document works too.
   const draft = await untitled(`${ESC}[31mred one${ESC}[0m`);

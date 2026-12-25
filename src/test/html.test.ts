@@ -45,6 +45,34 @@ test('reuses one class per style and merges segments that look the same', () => 
   assert.equal(lineCount, 3);
 });
 
+test('groups the lines of a long document in blocks and keeps the line numbers', () => {
+  const long = (count: number) => render(Array.from({ length: count }, (_, i) => `${i + 1}`).join('\n'));
+  assert.ok(!long(500).html.includes('class="b'));
+  const { html, css, lineCount } = long(1001);
+  assert.equal(lineCount, 1001);
+  assert.equal(css, [0, 1, 2].map((n) => `.b${n}>:first-child{counter-reset:n ${n * 500}}`).join(''));
+  assert.ok(html.startsWith('<div class="b b0"><div class="l">1</div><div class="l">2</div>'));
+  assert.ok(html.includes('<div class="l">500</div></div><div class="b b1"><div class="l">501</div>'));
+  assert.ok(html.endsWith('<div class="l">1000</div></div><div class="b b2"><div class="l">1001</div></div>'));
+  // The browser skips the blocks that are not on the screen. The last block is never skipped: it can be shorter.
+  assert.ok(
+    renderPage(long(1001), { nonce: NONCE }).includes(
+      '.nowrap .b:not(:last-child){content-visibility:auto;contain-intrinsic-size:auto 1px auto calc(var(--lh)*500em)}',
+    ),
+  );
+});
+
+test('a page for a browser has fixed colors, a title and one element on each line', () => {
+  const page = (theme?: string): string =>
+    renderPage(render('a\nb'), { nonce: NONCE, theme, standalone: { title: '<x>.log', theme: 'light' } });
+  assert.ok(page('auto').includes('body{--vscode-editor-background:#ffffff;'));
+  // The theme setting wins.
+  assert.ok(page('dark').includes('body{--vscode-editor-background:#1e1e1e;'));
+  assert.ok(page().includes('<title>&lt;x&gt;.log</title>'));
+  assert.ok(page().includes('<main><div class="l">a</div>\n<div class="l">b</div></main>'));
+  assert.doesNotMatch(page(), /<script|style="/);
+});
+
 test('maps every style to CSS', () => {
   const css = (overrides: object) => styleToCss({ ...DEFAULT_STYLE, ...overrides });
   assert.equal(css({}), '');

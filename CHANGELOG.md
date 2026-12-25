@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.3.0
+
+### Added
+- `TintLog: Export HTML` command. It opens the rendered log as a new HTML document that works in a browser without TintLog
+
+### Changed
+- Long documents show faster. With word wrap off, the editor lays out only the part that is on the screen
+- `tintlog.maxDocumentSize` is `5` by default, up from `1`, and its maximum is `20`, up from `5`
+- The preview stops at 500,000 lines, up from 100,000
+
 ## 0.2.0
 
 ### Added

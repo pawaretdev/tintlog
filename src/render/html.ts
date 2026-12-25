@@ -79,11 +79,22 @@ export interface Rendered {
   lineCount: number;
 }
 
+/** Lines in one block. The browser skips the layout of a block that is not on the screen. */
+const BLOCK_LINES = 500;
+
 export function renderLines(lines: Line[]): Rendered {
   const classes = new Map<string, string>();
   const html: string[] = [];
+  const blocks = lines.length > BLOCK_LINES;
+  let css = '';
 
-  for (const line of lines) {
+  for (const [index, line] of lines.entries()) {
+    if (blocks && index % BLOCK_LINES === 0) {
+      const block = index / BLOCK_LINES;
+      html.push(block ? '</div>' : '', `<div class="b b${block}">`);
+      // A skipped block has its own counters, so its first line sets the line number.
+      css += `.b${block}>:first-child{counter-reset:n ${index}}`;
+    }
     html.push('<div class="l">');
     let runCss = '';
     let runText = '';
@@ -111,8 +122,8 @@ export function renderLines(lines: Line[]): Rendered {
     endRun();
     html.push('</div>');
   }
+  if (blocks) html.push('</div>');
 
-  let css = '';
   for (const [declarations, name] of classes) css += `.${name}{${declarations}}`;
   return { html: html.join(''), css, lineCount: lines.length };
 }
@@ -124,6 +135,9 @@ const BASE_CSS = [
   '.nowrap{min-width:max-content}',
   '.l{min-height:calc(var(--lh)*1em);padding:0 1ch;white-space:pre-wrap;overflow-wrap:anywhere}',
   '.nowrap .l{white-space:pre}',
+  // The height of a skipped block is exact only without word wrap: then each line is one row. The last block
+  // can be shorter, so it is never skipped. "auto" keeps the width of a block that was on the screen before.
+  `.nowrap .b:not(:last-child){content-visibility:auto;contain-intrinsic-size:auto 1px auto calc(var(--lh)*${BLOCK_LINES}em)}`,
   '.nums .l{padding-left:calc(var(--g) + 2ch)}',
   '.nums .l::before{counter-increment:n;content:counter(n);display:inline-block;position:sticky;left:0;width:var(--g);margin-left:calc(-1*var(--g) - 2ch);padding:0 1ch;text-align:right;color:var(--vscode-editorLineNumber-foreground,#858585);background:var(--bg);user-select:none;-webkit-user-select:none}',
   '.notice{position:sticky;left:0;box-sizing:border-box;max-width:100vw;margin:0;padding:.5em 1ch;font-family:var(--vscode-font-family,sans-serif);font-size:var(--vscode-font-size,13px);color:var(--vscode-descriptionForeground,#999);border-bottom:1px solid var(--vscode-panel-border,#444)}',
@@ -147,12 +161,12 @@ const THEME_CSS: Record<string, string> = {
   light: fixedTheme('#ffffff', '#3b3b3b', '#6e7681', '#d4d4d4', ANSI_16_LIGHT),
 };
 
-function page(nonce: string, css: string, body: string, bodyClass = ''): string {
+function page(nonce: string, css: string, body: string, bodyClass = '', title = 'TintLog'): string {
   if (!/^[A-Za-z0-9+/=]+$/.test(nonce)) throw new Error('Invalid CSP nonce');
   return (
     '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">' +
     `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}'">` +
-    `<title>TintLog</title><style nonce="${nonce}">${BASE_CSS}${css}</style></head>` +
+    `<title>${escapeHtml(title)}</title><style nonce="${nonce}">${BASE_CSS}${css}</style></head>` +
     `<body class="${bodyClass}">${body}</body></html>`
   );
 }
@@ -171,6 +185,8 @@ export interface PageOptions {
   theme?: unknown;
   /** Plain text shown above the content, for example a truncation message. */
   notice?: string;
+  /** Makes a page for a browser, which has no editor theme. The colors apply when theme does not fix them. */
+  standalone?: { title: string; theme: 'dark' | 'light' };
 }
 
 export function renderPage(content: Rendered, options: PageOptions): string {
@@ -180,12 +196,15 @@ export function renderPage(content: Rendered, options: PageOptions): string {
   const size = fontSize >= 6 ? `${fontSize}px` : 'var(--vscode-editor-font-size,13px)';
   const gutter = String(content.lineCount).length;
   // The lookup accepts only the two known names, so a setting value never reaches the style sheet.
-  const theme = options.theme === 'dark' || options.theme === 'light' ? THEME_CSS[options.theme] : '';
+  const name = options.theme === 'dark' || options.theme === 'light' ? options.theme : options.standalone?.theme;
+  const theme = name ? THEME_CSS[name] : '';
   const css = `${theme}main{font-family:${family};font-size:${size};--lh:${lineHeight};--g:${gutter}ch}${content.css}`;
 
   const classes = [options.lineNumbers ? 'nums' : '', options.wordWrap ? '' : 'nowrap'].filter(Boolean).join(' ');
   const notice = options.notice ? `<p class="notice">${escapeHtml(options.notice)}</p>` : '';
-  return page(options.nonce, css, `${notice}<main>${content.html}</main>`, classes);
+  // An editor handles an exported page better with one element on each line than with one very long line.
+  const html = options.standalone ? content.html.replace(/<\/div>(?=<div)/g, '</div>\n') : content.html;
+  return page(options.nonce, css, `${notice}<main>${html}</main>`, classes, options.standalone?.title);
 }
 
 /** A page with a short message, for the empty state and for errors. */

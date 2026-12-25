@@ -8,7 +8,7 @@ const MB = 1024 * 1024;
 
 // shortcut: the preview renders only the first maxDocumentSize MB and MAX_LINES lines, so a huge
 // file cannot exhaust memory; upgrade to virtualized rendering when large-file support is needed.
-const MAX_LINES = 100_000;
+const MAX_LINES = 500_000;
 
 // The preview renders this long after a change. Changes that arrive during the wait share that one render.
 const REFRESH_DELAY_MS = 200;
@@ -43,6 +43,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand('tintlog.copyPlainText', () => copy(true)),
     vscode.commands.registerCommand('tintlog.copyAnsiSource', () => copy(false)),
+    vscode.commands.registerCommand('tintlog.exportHtml', exportHtml),
     vscode.workspace.onDidChangeTextDocument((event) => {
       // An event with no content change reports a change of the dirty state only.
       if (event.contentChanges.length > 0) schedule(previews.get(event.document.uri.toString()));
@@ -182,8 +183,8 @@ async function refresh(preview: Preview): Promise<void> {
   if (isOpen()) preview.panel.webview.html = html;
 }
 
-/** Copies the whole source document, also the part that the preview does not render. */
-async function copy(plain: boolean): Promise<void> {
+/** Runs use() with the source of the preview that has the focus, or with the document in the active editor. */
+async function withSource(verb: string, use: (document: vscode.TextDocument) => Promise<void>): Promise<void> {
   const uri = activePreview()?.uri ?? vscode.window.activeTextEditor?.document.uri;
   if (!uri) {
     void vscode.window.showInformationMessage('TintLog: open a text file or a preview first.');
@@ -191,17 +192,32 @@ async function copy(plain: boolean): Promise<void> {
   }
   try {
     const document = await load(uri);
-    if (!document) {
-      void vscode.window.showWarningMessage('TintLog: the source document is closed, so there is nothing to copy.');
-      return;
-    }
+    if (document) await use(document);
+    else void vscode.window.showWarningMessage(`TintLog: the source document is closed, so there is nothing to ${verb}.`);
+  } catch (error) {
+    void vscode.window.showErrorMessage(`TintLog: could not ${verb}. ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+/** Copies the whole source document, also the part that the preview does not render. */
+function copy(plain: boolean): Promise<void> {
+  return withSource('copy', async (document) => {
     const text = document.getText();
     await vscode.env.clipboard.writeText(plain ? toPlainText(text) : text);
     const lines = document.lineCount.toLocaleString('en-US');
     vscode.window.setStatusBarMessage(`TintLog: copied ${lines} lines as ${plain ? 'plain text' : 'ANSI source'}.`, 3000);
-  } catch (error) {
-    void vscode.window.showErrorMessage(`TintLog: could not copy. ${error instanceof Error ? error.message : String(error)}`);
-  }
+  });
+}
+
+/** Opens the rendered page as an unsaved HTML document. The user saves it: the extension never writes a file. */
+function exportHtml(): Promise<void> {
+  return withSource('export', async (document) => {
+    const { kind } = vscode.window.activeColorTheme;
+    const light = kind === vscode.ColorThemeKind.Light || kind === vscode.ColorThemeKind.HighContrastLight;
+    const content = render(document, randomBytes(16).toString('base64'), light ? 'light' : 'dark');
+    const page = await vscode.workspace.openTextDocument({ content, language: 'html' });
+    await vscode.window.showTextDocument(page, { preview: false });
+  });
 }
 
 /** Exported for the extension host test. */
@@ -209,10 +225,10 @@ export function previewHtml(uri: vscode.Uri): string | undefined {
   return previews.get(uri.toString())?.panel.webview.html;
 }
 
-/** Exported for the extension host test. */
-export function render(document: vscode.TextDocument, nonce: string): string {
+/** With exportTheme, the page is made for a browser. Exported for the extension host test. */
+export function render(document: vscode.TextDocument, nonce: string, exportTheme?: 'dark' | 'light'): string {
   const config = vscode.workspace.getConfiguration('tintlog');
-  const limit = clampNumber(config.get('maxDocumentSize'), 0.01, 5, 1);
+  const limit = clampNumber(config.get('maxDocumentSize'), 0.01, 20, 5);
 
   const overLines = document.lineCount > MAX_LINES;
   let text = overLines
@@ -244,5 +260,6 @@ export function render(document: vscode.TextDocument, nonce: string): string {
     wordWrap: config.get('wordWrap') === true,
     theme: config.get('theme'),
     notice,
+    standalone: exportTheme && { title: path.basename(document.uri.path), theme: exportTheme },
   });
 }
